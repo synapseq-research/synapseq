@@ -1,0 +1,29 @@
+{
+  "language": "Solidity",
+  "sources": {
+    "flap/IVaultSchemasV1.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.30;\n\nstruct FieldDescriptor {\n    string name;\n    string fieldType;\n    string description;\n    uint8 decimals;\n}\n\nstruct VaultDataSchema {\n    string description;\n    FieldDescriptor[] fields;\n    bool isArray;\n}\n\nstruct ApproveAction {\n    string tokenType;\n    string amountFieldName;\n}\n\nstruct VaultMethodSchema {\n    string name;\n    string description;\n    FieldDescriptor[] inputs;\n    FieldDescriptor[] outputs;\n    ApproveAction[] approvals;\n    bool isInputArray;\n    bool isOutputArray;\n    bool isWriteMethod;\n}\n\nstruct VaultUISchema {\n    string vaultType;\n    string description;\n    VaultMethodSchema[] methods;\n}\n\nstruct FactoryPolicy {\n    string target;\n    string operator;\n    bytes value;\n    string description;\n}\n"
+    },
+    "lib/SynapseSchemaLib.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.30;\n\nimport {VaultUISchema, VaultMethodSchema, FieldDescriptor, ApproveAction} from \"../flap/IVaultSchemasV1.sol\";\n\n/// @title SynapseUISchema\n/// @notice Stateless immutable Flap V3 UI schema provider deployed by NeuroQuantumFlapVaultV2.\ncontract SynapseUISchema {\n    function buildUISchema() external pure returns (VaultUISchema memory s) {\n        s.vaultType = \"SYNAPSE-PQ27\";\n        s.description = \"Zero-Admin Yul RL + Dual-PQ + CGDA + Monotonic Floor Vault V2\";\n        s.methods = new VaultMethodSchema[](4);\n\n        s.methods[0].name = \"pulseNeuralBurn\";\n        s.methods[0].description = \"Profit-positive recursive neural buyback-burn\";\n        s.methods[0].inputs = new FieldDescriptor[](2);\n        s.methods[0].inputs[0] = FieldDescriptor(\"minTokensOut\", \"uint256\", \"Min tokens burned\", 18);\n        s.methods[0].inputs[1] = FieldDescriptor(\"maxRounds\", \"uint8\", \"Rounds (1..4)\", 0);\n        s.methods[0].isWriteMethod = true;\n\n        s.methods[1].name = \"fillBurnAuction\";\n        s.methods[1].description = \"Inverse-MEV CGDA Dutch burn auction\";\n        s.methods[1].inputs = new FieldDescriptor[](2);\n        s.methods[1].inputs[0] = FieldDescriptor(\"maxTokensIn\", \"uint256\", \"Max tokens to burn\", 18);\n        s.methods[1].inputs[1] = FieldDescriptor(\"recipient\", \"address\", \"BNB recipient\", 0);\n        s.methods[1].approvals = new ApproveAction[](1);\n        s.methods[1].approvals[0] = ApproveAction(\"taxToken\", \"maxTokensIn\");\n        s.methods[1].isWriteMethod = true;\n\n        s.methods[2].name = \"borrowBNB\";\n        s.methods[2].description = \"Zero-liquidation 95% floor BNB loan\";\n        s.methods[2].inputs = new FieldDescriptor[](2);\n        s.methods[2].inputs[0] = FieldDescriptor(\"collateralTokens\", \"uint256\", \"Collateral tokens\", 18);\n        s.methods[2].inputs[1] = FieldDescriptor(\"durationSecs\", \"uint256\", \"Term (1..365d)\", 0);\n        s.methods[2].approvals = new ApproveAction[](1);\n        s.methods[2].approvals[0] = ApproveAction(\"taxToken\", \"collateralTokens\");\n        s.methods[2].isWriteMethod = true;\n\n        s.methods[3].name = \"provableFloorPrice\";\n        s.methods[3].description = \"Monotonic floor price (1e18 BNB/token)\";\n        s.methods[3].outputs = new FieldDescriptor[](1);\n        s.methods[3].outputs[0] = FieldDescriptor(\"floorPriceWei\", \"uint256\", \"Floor price\", 18);\n        s.methods[3].isWriteMethod = false;\n    }\n}\n"
+    }
+  },
+  "settings": {
+    "optimizer": {
+      "enabled": true,
+      "runs": 200
+    },
+    "viaIR": false,
+    "evmVersion": "cancun",
+    "outputSelection": {
+      "*": {
+        "*": [
+          "abi",
+          "evm.bytecode.object",
+          "evm.deployedBytecode.object",
+          "metadata"
+        ]
+      }
+    }
+  }
+}

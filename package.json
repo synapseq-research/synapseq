@@ -1,0 +1,26 @@
+{
+  "name": "synapseq-core",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "description": "SynapseQ (SYNAPSE-PQ27): autonomous BSC Flap Tax V6 vault with in-EVM Yul Actor-Critic control, dual post-quantum governance, CGDA burn auctions, and zero-liquidation floor credit.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/synapseq-research/synapseq.git"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.5.0",
+    "ethers": "^6.17.0",
+    "solc": "0.8.30"
+  },
+  "scripts": {
+    "train": "node scripts/train-initial-weights.mjs",
+    "compile": "node scripts/compile.mjs",
+    "manifest": "node scripts/generate-standard-json-input.mjs",
+    "test:fork": "node scripts/test-bsc-fork.mjs",
+    "test:math": "node scripts/verify-math-invariants.mjs",
+    "deploy:dry": "node scripts/deploy-vault.mjs --dry-run",
+    "verify": "node scripts/verify-all.mjs",
+    "keeper:dry": "node scripts/keeper.mjs --once"
+  }
+}

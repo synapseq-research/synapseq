@@ -1,0 +1,68 @@
+{
+  "schema": "SYNAPSE-PQ27-WEIGHTS-V2",
+  "generation": 1,
+  "architecture": "8->16(LeakyReLU+GRU-lite)->[4 Actor + 1 Critic]",
+  "storageSlots": 15,
+  "quantization": "INT16_Q12_BITPACKED_16X_SIMD",
+  "packed": {
+    "w1": [
+      "0x0410fd75f86701b4fe870418ffda04befe330322fe6af7d5f98b00bdfd17019a",
+      "0x03e2f97e0688fbc6fd87012a004efe35050f054d0264071b04bf014ffe0f04de",
+      "0x04b7fc060960fe33f9cf040001010106045507d80620fe04ff290147fdfdf962",
+      "0x06e1017c0169fded00a002cf030d0282ff6e026df6b6fc2cfa50fccefc27febd",
+      "0xfc63f9d60315fbd0063bf9f402be03540454fde60e72ff37fe7b0034006402a7",
+      "0xfe8efd3900c10083f9e3fde2039f0505fc7a029d0696031f00eb0581fc080281",
+      "0x05d9fd6f0096fe6efa3301070578042bfbf3f9aa05eafb05fbaefba1ff7b040c",
+      "0xff4b0212fa4001a1fb33021d00ab046404bf06470386ff9b057afaf10557f8b7"
+    ],
+    "b1": "0x022afe4e0037febafe320362fdedfcd3fd3cffbf0138fe180405007afe9b00bd",
+    "w2": [
+      "0x02c4038bf90afba2fcfefc3cfa56fd65fc430193f658fc54ff04fe85fdb4feae",
+      "0xfa07029cffc102cb04dbfcf9ff1003e8001102e90eb5001004fdfec204a1fcc3",
+      "0x02aa026609bd0371f9e6ff1dfd2efa0901a6081bf9a9060e02940404fd5ffb30",
+      "0xfb82036e031402f4fd85ff5803670420037a05cff6d104ac0315001504c0fc41",
+      "0xfd30035ef95c03d0006f0724feaefc3bfc54ff18fb75fc14fd02024dfca1ffa3"
+    ],
+    "b2": "0x0000000000000000000000000000000000000000000007acfd5af758f9a206d2"
+  },
+  "benchmarkEval": {
+    "allPass": true,
+    "rules": {
+      "rule1_crashSurge": true,
+      "rule2_floorDefense": true,
+      "rule3_mevSlippage": true,
+      "rule4_dryAuctionAndConserve": true,
+      "rule5_normalSlipAndCritic": true
+    },
+    "policies": {
+      "bull": {
+        "burnSplitBps": 6793,
+        "auctionDecayLambdaBps": 47,
+        "surgeAggressionBps": 14113,
+        "antiMevMaxSlippageBps": 451,
+        "criticValueQ12": 2194
+      },
+      "crash": {
+        "burnSplitBps": 5732,
+        "auctionDecayLambdaBps": 121,
+        "surgeAggressionBps": 26440,
+        "antiMevMaxSlippageBps": 798,
+        "criticValueQ12": -1450
+      },
+      "mev": {
+        "burnSplitBps": 6103,
+        "auctionDecayLambdaBps": 69,
+        "surgeAggressionBps": 12548,
+        "antiMevMaxSlippageBps": 222,
+        "criticValueQ12": 408
+      },
+      "dry": {
+        "burnSplitBps": 6004,
+        "auctionDecayLambdaBps": 155,
+        "surgeAggressionBps": 11396,
+        "antiMevMaxSlippageBps": 398,
+        "criticValueQ12": 218
+      }
+    }
+  }
+}

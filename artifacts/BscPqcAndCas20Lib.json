@@ -1,0 +1,21 @@
+{
+  "contractName": "BscPqcAndCas20Lib",
+  "sourceName": "lib/BscPqcAndCas20Lib.sol",
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "optimizerRuns": 200,
+  "viaIR": false,
+  "evmVersion": "cancun",
+  "abi": [
+    {
+      "inputs": [],
+      "name": "TokenCallFailed",
+      "type": "error"
+    }
+  ],
+  "bytecode": "0x60556032600b8282823980515f1a607314602657634e487b7160e01b5f525f60045260245ffd5b305f52607381538281f3fe730000000000000000000000000000000000000000301460806040525f5ffdfea264697066735822122062151a9c9e327d9bc2a89b6903263c53a00d750578650b8c213fda6a9a2c0c1564736f6c634300081e0033",
+  "deployedBytecode": "0x730000000000000000000000000000000000000000301460806040525f5ffdfea264697066735822122062151a9c9e327d9bc2a89b6903263c53a00d750578650b8c213fda6a9a2c0c1564736f6c634300081e0033",
+  "storageLayout": {
+    "storage": [],
+    "types": null
+  }
+}

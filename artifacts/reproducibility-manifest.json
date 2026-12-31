@@ -1,0 +1,352 @@
+{
+  "schema": "SYNAPSE-PQ27-REPRODUCIBILITY-MANIFEST-V1",
+  "project": "bsc-neuroquantum-vault-2027",
+  "protocol": "SYNAPSE-PQ27 (NeuroQuantumFlapVaultV2)",
+  "chain": {
+    "name": "BNB Smart Chain Mainnet",
+    "chainId": 56
+  },
+  "compiler": {
+    "semver": "0.8.30",
+    "commit": "73712a01",
+    "rawVersion": "0.8.30+commit.73712a01.Emscripten.clang",
+    "bscscanV2CompilerVersion": "v0.8.30+commit.73712a01",
+    "sourcifyV2CompilerVersion": "0.8.30+commit.73712a01",
+    "settings": {
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "viaIR": false,
+      "evmVersion": "cancun"
+    }
+  },
+  "verificationPlatforms": {
+    "bscscanV2": {
+      "endpoint": "https://api.etherscan.io/v2/api?chainid=56",
+      "codeformat": "solidity-standard-json-input",
+      "licenseType": "3 (MIT)"
+    },
+    "sourcifyV2": {
+      "endpointTemplate": "https://sourcify.dev/server/v2/verify/56/<contractAddress>",
+      "matchTarget": "exact_match"
+    }
+  },
+  "allProductionStandardJson": {
+    "path": "artifacts/verify/all-production.standard-json.json",
+    "bytes": 137056,
+    "sha256": "0x932c0d58128d573ee5c371f9b0a0f4b541873b23aa44daea9e5618a9c5e15259",
+    "sourceCount": 9
+  },
+  "checks": {
+    "eip170LimitBytes": 24576,
+    "allWithinEip170": true,
+    "allBytecodesReproduced": true,
+    "brainStorageLayout": {
+      "checked": true,
+      "ok": true,
+      "slots": {
+        "_w1": 0,
+        "_b1": 8,
+        "_w2": 9,
+        "_b2": 14,
+        "_hPrev": 15,
+        "_xEma": 16,
+        "_w2Anchor": 17,
+        "_b2Anchor": 22
+      }
+    }
+  },
+  "sources": {
+    "DualPQHookeVerifier.sol": {
+      "bytes": 10964,
+      "lines": 250,
+      "sha256": "0x75e1595950c4bc314f40b895aecc84e174764dea1f54005e31654ae56968d502",
+      "keccak256": "0xe094fe522aa85dcabbccbc5ff674d5b3ac8f9a9a0495b7cee89ac001348eef62"
+    },
+    "flap/FlapVaultBase.sol": {
+      "bytes": 1637,
+      "lines": 48,
+      "sha256": "0xbbda7363e0ce2daf48137d6875c9c1b4d80506f4b7a0c1c9c2448d80058fcc3d",
+      "keccak256": "0x5f55f7e8bd8aa6652044d09d2c6f20fa05875128bb702bc37eae61d51567923a"
+    },
+    "flap/IPortal.sol": {
+      "bytes": 2669,
+      "lines": 114,
+      "sha256": "0xf07bc57f716f34d773b5a946c44a5481d0b50e9dad650eb9b022dafdb0e748b8",
+      "keccak256": "0xaea093c76f066f246bb20489d4245e1d2da0d1ae4d7987265d57b137d8cd721a"
+    },
+    "flap/IVaultSchemasV1.sol": {
+      "bytes": 789,
+      "lines": 45,
+      "sha256": "0x7700b5e9d012b246a3451cf3407d3c30063b08896865800aec12558a58f9c066",
+      "keccak256": "0xb9645a1a353cdbfc156710997f1b688b8e7ce25910cb85affa3b5e1bd66fad91"
+    },
+    "lib/BscPqcAndCas20Lib.sol": {
+      "bytes": 6657,
+      "lines": 161,
+      "sha256": "0x5fca8f97aef784f58aabd1b8e7c26740027816bba9a26493cd475651f205e028",
+      "keccak256": "0xb744aa5f3df0ae1beff8b814de7ecafdb4c3e35eea08f230ddcd9f25fb6bef23"
+    },
+    "lib/SynapseMathLib.sol": {
+      "bytes": 3761,
+      "lines": 78,
+      "sha256": "0x11529b2b5527efb7349236a9fe4a70370b0171ca837ccae705c14c3bb6926e34",
+      "keccak256": "0xf4410ef19e622f190ecaa4e438cb70074a0436623ff8b28503f3471d32bd9357"
+    },
+    "lib/SynapseSchemaLib.sol": {
+      "bytes": 2442,
+      "lines": 46,
+      "sha256": "0x21bda6c1cf80839b8efa64eb4ddbf5d092e6a1f9ba8dbd9280e4c53d1e2e5029",
+      "keccak256": "0x85a4398ec371a2c8c652165294af98cb9fa4581953bc182165203edae8ff6485"
+    },
+    "NeuroQuantumFlapVaultV2.sol": {
+      "bytes": 61346,
+      "lines": 1466,
+      "sha256": "0xcec5a58223ad6207805f5c475eb3599c1b4b55526351c47ae680dd7de6616052",
+      "keccak256": "0x7280d0688f38a396f85260e21593b74842881805a41c82a7ae8426ccafc974ec"
+    },
+    "YulActorCriticBrain.sol": {
+      "bytes": 42649,
+      "lines": 911,
+      "sha256": "0x907777e642a1f45c44f3d6f2d725d548b0f0a61701a0b7d2388dba2d966d8a0a",
+      "keccak256": "0xa94d6511b2c3bf1d1f868e51bafbebf2cc6659d31a116c39617b7f136ffc598e"
+    }
+  },
+  "contracts": {
+    "BscPqcAndCas20Lib": {
+      "contractName": "BscPqcAndCas20Lib",
+      "sourceFile": "lib/BscPqcAndCas20Lib.sol",
+      "contractIdentifier": "lib/BscPqcAndCas20Lib.sol:BscPqcAndCas20Lib",
+      "kind": "library",
+      "sourceClosureFiles": [
+        "lib/BscPqcAndCas20Lib.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/BscPqcAndCas20Lib.standard-json.json",
+        "bytes": 7252,
+        "sha256": "0x3d21155b297b074e0d1d7ffd3b3c13a288770763bb4fcd4a7c62411c91a26568"
+      },
+      "bytecode": {
+        "creationBytes": 135,
+        "runtimeBytes": 85,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 24491,
+        "eip170UtilizationPct": 0.35,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0xe5f2d8b8c6715ef6d2fc7927b746197fdb253b3bcf5cbd5f5adf7cfde0ebe2db",
+        "runtimeBytecodeSha256": "0x75c36b4fccce415292fc923eefd5004728064f0556104ca1ccf82819d72786e8",
+        "compiledRuntimeKeccak256": "0xe1203dab986d616b88eee80670c4e7dc64daba708a62ace58a87ac54a2a7d581",
+        "immutableSlotReferences": 0,
+        "noteOnImmutables": "No constructor-patched immutables; compiledRuntimeKeccak256 matches on-chain EXTCODEHASH identically.",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa264697066735822122062151a9c9e327d9bc2a89b6903263c53a00d750578650b8c213fda6a9a2c0c1564736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    },
+    "DualPQHookeVerifier": {
+      "contractName": "DualPQHookeVerifier",
+      "sourceFile": "DualPQHookeVerifier.sol",
+      "contractIdentifier": "DualPQHookeVerifier.sol:DualPQHookeVerifier",
+      "kind": "deployable-contract",
+      "sourceClosureFiles": [
+        "DualPQHookeVerifier.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/DualPQHookeVerifier.standard-json.json",
+        "bytes": 11656,
+        "sha256": "0x80426bf80528a41f6dd9a51ada62568fc670ffdacf01dbf5e849ceeaa7f17095"
+      },
+      "bytecode": {
+        "creationBytes": 5816,
+        "runtimeBytes": 5292,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 19284,
+        "eip170UtilizationPct": 21.53,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0x43a17fdeb9de79dafbd328b6ef1bdbe1d503b8e0187be404b2e6958d2f27fbc3",
+        "runtimeBytecodeSha256": "0x60a2a2f8a8bc9a7781daf71020dc3bd10ba9620e997fb6689df81790e43bea05",
+        "compiledRuntimeKeccak256": "0x7623b6cbc0a800ae95261ffeda4a244bea52af5c981f61c6b24d3e2255f81774",
+        "immutableSlotReferences": 16,
+        "noteOnImmutables": "Contract embeds Solidity immutables; on-chain runtime bytecode substitutes constructor immutable values at these offsets (handled natively by BscScan V2 & Sourcify v2).",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa26469706673582212205b209815158b1e88128cc1239a565031a948a2a6ef418f3e5588b429569d8b8d64736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    },
+    "NeuroQuantumFlapVaultV2": {
+      "contractName": "NeuroQuantumFlapVaultV2",
+      "sourceFile": "NeuroQuantumFlapVaultV2.sol",
+      "contractIdentifier": "NeuroQuantumFlapVaultV2.sol:NeuroQuantumFlapVaultV2",
+      "kind": "deployable-contract",
+      "sourceClosureFiles": [
+        "DualPQHookeVerifier.sol",
+        "flap/FlapVaultBase.sol",
+        "flap/IPortal.sol",
+        "flap/IVaultSchemasV1.sol",
+        "lib/BscPqcAndCas20Lib.sol",
+        "lib/SynapseMathLib.sol",
+        "lib/SynapseSchemaLib.sol",
+        "NeuroQuantumFlapVaultV2.sol",
+        "YulActorCriticBrain.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/NeuroQuantumFlapVaultV2.standard-json.json",
+        "bytes": 137056,
+        "sha256": "0x932c0d58128d573ee5c371f9b0a0f4b541873b23aa44daea9e5618a9c5e15259"
+      },
+      "bytecode": {
+        "creationBytes": 29777,
+        "runtimeBytes": 24498,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 78,
+        "eip170UtilizationPct": 99.68,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0xeeea275abdfa49b6787262df4024962bffdb7e43c5cd31c24fb6444f54d2d17f",
+        "runtimeBytecodeSha256": "0x8dd14f2887cc67d692ff06d9d2396f3fb918c1a8516d2268c5fda4fb37690b20",
+        "compiledRuntimeKeccak256": "0x6b7be0241f2ef77dd103950dd5e4450b28f61ab3ee6012ea55183ccccef31143",
+        "immutableSlotReferences": 19,
+        "noteOnImmutables": "Contract embeds Solidity immutables; on-chain runtime bytecode substitutes constructor immutable values at these offsets (handled natively by BscScan V2 & Sourcify v2).",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa264697066735822122036820e9e484ec71b1183d26f00d24f6f7a2cb4ed2f62a85ff723c8c44893086a64736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    },
+    "SynapseMathLib": {
+      "contractName": "SynapseMathLib",
+      "sourceFile": "lib/SynapseMathLib.sol",
+      "contractIdentifier": "lib/SynapseMathLib.sol:SynapseMathLib",
+      "kind": "library",
+      "sourceClosureFiles": [
+        "lib/SynapseMathLib.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/SynapseMathLib.standard-json.json",
+        "bytes": 4270,
+        "sha256": "0xb61c72e9724b5529930cba04ff5033fbe560c25bc0fbc7b61ca3ae23cc9e2056"
+      },
+      "bytecode": {
+        "creationBytes": 135,
+        "runtimeBytes": 85,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 24491,
+        "eip170UtilizationPct": 0.35,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0x3d3a840f80be496ca5b68ff174be3a288405db3811ef470650be26db9e69861f",
+        "runtimeBytecodeSha256": "0xcc021ddce8624817f00575b4059786690ebf3b6d0b16299fba8ac84722e3bebd",
+        "compiledRuntimeKeccak256": "0x6947ecb2ad6250f2e8b7da5b9c1e980f44aa589c5c691e7bae7ba9764375b618",
+        "immutableSlotReferences": 0,
+        "noteOnImmutables": "No constructor-patched immutables; compiledRuntimeKeccak256 matches on-chain EXTCODEHASH identically.",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa264697066735822122043a72316412dc72b786b1c98b43940d18f40bbf31c91a1829cbbad17f6a7f38d64736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    },
+    "SynapseUISchema": {
+      "contractName": "SynapseUISchema",
+      "sourceFile": "lib/SynapseSchemaLib.sol",
+      "contractIdentifier": "lib/SynapseSchemaLib.sol:SynapseUISchema",
+      "kind": "deployable-contract",
+      "sourceClosureFiles": [
+        "flap/IVaultSchemasV1.sol",
+        "lib/SynapseSchemaLib.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/SynapseUISchema.standard-json.json",
+        "bytes": 3887,
+        "sha256": "0x5485376b1a214d4623d0c0297d8ccc15da55874f67f8801862bbb971f1d3210c"
+      },
+      "bytecode": {
+        "creationBytes": 4427,
+        "runtimeBytes": 4399,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 20177,
+        "eip170UtilizationPct": 17.9,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0x7a913f011de7043817a590a9652c5a23a6a677d704262b3edeac0b8bf14f7786",
+        "runtimeBytecodeSha256": "0xec82ceb4d3be5a7a9948483f4e16dc61b94af370b39d308570e0a7dfdb83fe9a",
+        "compiledRuntimeKeccak256": "0x3bfc9194ebd67593a36086ce26803348a3e46a5d434bf21a1fca94823f1afc59",
+        "immutableSlotReferences": 0,
+        "noteOnImmutables": "No constructor-patched immutables; compiledRuntimeKeccak256 matches on-chain EXTCODEHASH identically.",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa2646970667358221220c6135406b6ec0a0afd09ee16657034deb35f1fb57321dd0aac832d4168463d6664736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    },
+    "YulActorCriticBrain": {
+      "contractName": "YulActorCriticBrain",
+      "sourceFile": "YulActorCriticBrain.sol",
+      "contractIdentifier": "YulActorCriticBrain.sol:YulActorCriticBrain",
+      "kind": "deployable-contract",
+      "sourceClosureFiles": [
+        "DualPQHookeVerifier.sol",
+        "YulActorCriticBrain.sol"
+      ],
+      "standardJsonInput": {
+        "path": "artifacts/verify/YulActorCriticBrain.standard-json.json",
+        "bytes": 55279,
+        "sha256": "0x8e1bb1b6297babce5366b6983f25ce8867f467a4e65b0026f88dcadd5c9b49ca"
+      },
+      "bytecode": {
+        "creationBytes": 12371,
+        "runtimeBytes": 9955,
+        "eip170LimitBytes": 24576,
+        "eip170HeadroomBytes": 14621,
+        "eip170UtilizationPct": 40.51,
+        "eip170Passed": true,
+        "creationBytecodeSha256": "0xe52d1bf8a1140d3f0bc31121a3c353b1cca7a8da51644901be8517751f71b73f",
+        "runtimeBytecodeSha256": "0xb2b7938810b7cc4f258e534a27e7c8f7dc16f70f448dc6015548a3905d83bd03",
+        "compiledRuntimeKeccak256": "0xb8e2a119537d3e0ac14f38248f1e7e3599f7c796e3dfca4384ffd12cbcf0f30b",
+        "immutableSlotReferences": 4,
+        "noteOnImmutables": "Contract embeds Solidity immutables; on-chain runtime bytecode substitutes constructor immutable values at these offsets (handled natively by BscScan V2 & Sourcify v2).",
+        "metadataCborTail": {
+          "cborBytes": 51,
+          "cborHex": "0xa2646970667358221220d2d0ab2db127945346b9f01b9ddef94231dbe4b54f090cefcab9950f641ddc7064736f6c634300081e"
+        }
+      },
+      "reproducibility": {
+        "artifactBytecodeExactMatch": true,
+        "fullTreeBytecodeExactMatch": true,
+        "metadataSourceKeccakVerified": true,
+        "verified": true
+      }
+    }
+  },
+  "deterministicManifestSha256": "0xb4b4eda128d3929fb98b0285eafbc8fe615a4d18104dc3fd5f8ed9fb9d72a91c",
+  "generatedAt": "2026-12-31T15:14:06.697Z"
+}

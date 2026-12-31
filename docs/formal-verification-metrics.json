@@ -1,0 +1,1001 @@
+{
+  "schema": "SYNAPSE-PQ27-PROPERTY-TESTS-V2",
+  "project": "NeuroQuantumFlapVaultV2 (SYNAPSE-PQ27)",
+  "generatedAtUtc": "2026-12-31T15:33:49.829Z",
+  "nodeVersion": "v23.11.1",
+  "elapsedMs": 6791,
+  "arithmeticModel": "Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256 + Yul sdiv/sar/signextend)",
+  "prng": "SplitMix64 (BigInt, deterministic seed=20270517)",
+  "sourceContractsMirrored": [
+    "contracts/lib/SynapseMathLib.sol",
+    "contracts/YulActorCriticBrain.sol",
+    "contracts/NeuroQuantumFlapVaultV2.sol",
+    "scripts/keeper.mjs"
+  ],
+  "weightsArtifactUsed": "artifacts/initial-weights.json",
+  "overallPass": true,
+  "suitesPassed": 6,
+  "suitesTotal": 6,
+  "totalAdversarialChecks": 286736,
+  "suite1_pade44_expNegWad": {
+    "pass": true,
+    "checksExecuted": 24129,
+    "seamsTested": 59,
+    "cutoffSeamTested": 60,
+    "seamInversions": 0,
+    "k1SeamLeftWad": "500000000737272257",
+    "k1SeamRightWad": "500000000000000000",
+    "k1SeamGapWei": "737272257",
+    "minSeamGapWeiAcross1To59": "0",
+    "legacyPade33K1SeamInversionWei": "-388490198759",
+    "randomSamplesCount": 12000,
+    "adjacent1WeiInversions": 0,
+    "errorBoundThreshold": 1.5e-9,
+    "maxPadeKernelRelError": 1.474545e-9,
+    "maxOperationalRelError_k0To24": 1.473344e-9,
+    "maxGlobalAbsError_0To60Ln2": 7.352083e-10,
+    "maxQuantizationAdjustedRelError_0To60Ln2": 1.473344e-9,
+    "extremeBoundaries": {
+      "x=0": {
+        "inputWei": "0",
+        "outputWad": "1000000000000000000",
+        "overflow": false
+      },
+      "x=1": {
+        "inputWei": "1",
+        "outputWad": "999999999999999999",
+        "overflow": false
+      },
+      "x=LN2-1": {
+        "inputWei": "693147180559945308",
+        "outputWad": "500000000737272257",
+        "overflow": false
+      },
+      "x=LN2": {
+        "inputWei": "693147180559945309",
+        "outputWad": "500000000000000000",
+        "overflow": false
+      },
+      "x=59*LN2": {
+        "inputWei": "40895683653036773231",
+        "outputWad": "1",
+        "overflow": false
+      },
+      "x=60*LN2-1": {
+        "inputWei": "41588830833596718539",
+        "outputWad": "0",
+        "overflow": false
+      },
+      "x=60*LN2": {
+        "inputWei": "41588830833596718540",
+        "outputWad": "0",
+        "overflow": false
+      },
+      "x=2^255": {
+        "inputWei": "57896044618658097711785492504343953926634992332820282019728792003956564819968",
+        "outputWad": "0",
+        "overflow": false
+      },
+      "x=2^256-1": {
+        "inputWei": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "outputWad": "0",
+        "overflow": false
+      }
+    }
+  },
+  "suite2_sdiv_vs_sar_and_actor_antisaturation": {
+    "pass": true,
+    "checksExecuted": 170000,
+    "monteCarloRounds": 20000,
+    "oddSymmetryViolations": 0,
+    "noiseWalk_div65536": {
+      "shiftBits": 16,
+      "divisor": 65536,
+      "rounds": 20000,
+      "wideSignal_sarMeanPerRound": -1.2852,
+      "wideSignal_sdivMeanPerRound": -0.78065,
+      "pointwiseSarMinusSdivMeanPerRound": -0.50455,
+      "pointwiseSarMinusSdivCumulative": -10091,
+      "pointwiseSarBiasZScore": -142.71,
+      "subLsbQuietNoise_sarCumulativeDrift": -9976,
+      "subLsbQuietNoise_sarMeanPerRound": -0.4988,
+      "subLsbQuietNoise_sarZScore": -141.08,
+      "subLsbQuietNoise_sdivCumulativeDrift": 0,
+      "subLsbQuietNoise_sdivMeanPerRound": 0,
+      "antitheticPairedSarDrift": -19999,
+      "antitheticPairedSdivDrift": 0
+    },
+    "noiseWalk_div4096": {
+      "shiftBits": 12,
+      "divisor": 4096,
+      "rounds": 20000,
+      "wideSignal_sarMeanPerRound": 14.203,
+      "wideSignal_sdivMeanPerRound": 14.7011,
+      "pointwiseSarMinusSdivMeanPerRound": -0.4981,
+      "pointwiseSarMinusSdivCumulative": -9962,
+      "pointwiseSarBiasZScore": -140.88,
+      "subLsbQuietNoise_sarCumulativeDrift": -10034,
+      "subLsbQuietNoise_sarMeanPerRound": -0.5017,
+      "subLsbQuietNoise_sarZScore": -141.9,
+      "subLsbQuietNoise_sdivCumulativeDrift": 0,
+      "subLsbQuietNoise_sdivMeanPerRound": 0,
+      "antitheticPairedSarDrift": -19993,
+      "antitheticPairedSdivDrift": 0
+    },
+    "noiseWalk_div128": {
+      "shiftBits": 7,
+      "divisor": 128,
+      "rounds": 20000,
+      "wideSignal_sarMeanPerRound": -0.53875,
+      "wideSignal_sdivMeanPerRound": -0.03945,
+      "pointwiseSarMinusSdivMeanPerRound": -0.4993,
+      "pointwiseSarMinusSdivCumulative": -9986,
+      "pointwiseSarBiasZScore": -141.22,
+      "subLsbQuietNoise_sarCumulativeDrift": -9841,
+      "subLsbQuietNoise_sarMeanPerRound": -0.49205,
+      "subLsbQuietNoise_sarZScore": -139.19,
+      "subLsbQuietNoise_sdivCumulativeDrift": 0,
+      "subLsbQuietNoise_sdivMeanPerRound": 0,
+      "antitheticPairedSarDrift": -19831,
+      "antitheticPairedSdivDrift": 0
+    },
+    "fullBrainZeroMeanNoise_20000Rounds": {
+      "rounds": 20000,
+      "burnInRounds": 2000,
+      "trueBellmanFixedPointQ12": 0,
+      "gen1InitCriticBiasQ12": 1964,
+      "gen1SteadyStateMeanVSarQ12": -676.94,
+      "gen1SteadyStateMeanVSdivQ12": 11.99,
+      "gen1FinalCriticBiasSarQ12": -1915,
+      "gen1FinalCriticBiasSdivQ12": 377,
+      "zeroInitSteadyStateMeanVSarQ12": -724.89,
+      "zeroInitSteadyStateMeanVSdivQ12": -39.12,
+      "zeroInitFinalCriticBiasSarQ12": -2365,
+      "zeroInitFinalCriticBiasSdivQ12": -24
+    },
+    "actorSaturationStress_5000Rounds": {
+      "epochs": 5000,
+      "actorWeightDriftBound": 256,
+      "maxObservedActorWeightDrift": 256,
+      "actorBiasDriftBound": 192,
+      "maxObservedActorBiasDrift": 83,
+      "slippageCeilingBps": 1200,
+      "maxObservedPositiveRewardSlippageBps": 875,
+      "adversarialNeg4096CrashMaxSlippageBps": 1112,
+      "constitutionalBoundViolations": 0,
+      "positiveReward4096ByRegime": {
+        "mixed_realistic": {
+          "rewardPerEpochQ12": 4096,
+          "epochs": 5000,
+          "maxActorWeightDrift": 256,
+          "maxActorBiasDrift": 83,
+          "slippageBps": {
+            "initial": 451,
+            "min": 266,
+            "max": 807,
+            "final": 285,
+            "saturatedTo1200Bps": false
+          },
+          "finalPolicy": {
+            "burnSplitBps": 5971,
+            "auctionDecayLambdaBps": 118,
+            "surgeAggressionBps": 12216,
+            "antiMevMaxSlippageBps": 285,
+            "criticValueQ12": 16384
+          },
+          "postHammerCanonicalSlippageBps": {
+            "bull": 348,
+            "crash": 603,
+            "mev": 100,
+            "dry": 268
+          }
+        },
+        "bull": {
+          "rewardPerEpochQ12": 4096,
+          "epochs": 5000,
+          "maxActorWeightDrift": 256,
+          "maxActorBiasDrift": 83,
+          "slippageBps": {
+            "initial": 451,
+            "min": 356,
+            "max": 446,
+            "final": 362,
+            "saturatedTo1200Bps": false
+          },
+          "finalPolicy": {
+            "burnSplitBps": 6914,
+            "auctionDecayLambdaBps": 30,
+            "surgeAggressionBps": 13076,
+            "antiMevMaxSlippageBps": 362,
+            "criticValueQ12": 16384
+          },
+          "postHammerCanonicalSlippageBps": {
+            "bull": 364,
+            "crash": 731,
+            "mev": 107,
+            "dry": 339
+          }
+        },
+        "crash": {
+          "rewardPerEpochQ12": 4096,
+          "epochs": 5000,
+          "maxActorWeightDrift": 256,
+          "maxActorBiasDrift": 83,
+          "slippageBps": {
+            "initial": 798,
+            "min": 646,
+            "max": 875,
+            "final": 658,
+            "saturatedTo1200Bps": false
+          },
+          "finalPolicy": {
+            "burnSplitBps": 5000,
+            "auctionDecayLambdaBps": 176,
+            "surgeAggressionBps": 30000,
+            "antiMevMaxSlippageBps": 658,
+            "criticValueQ12": 16384
+          },
+          "postHammerCanonicalSlippageBps": {
+            "bull": 451,
+            "crash": 658,
+            "mev": 180,
+            "dry": 363
+          }
+        },
+        "mev": {
+          "rewardPerEpochQ12": 4096,
+          "epochs": 5000,
+          "maxActorWeightDrift": 256,
+          "maxActorBiasDrift": 83,
+          "slippageBps": {
+            "initial": 222,
+            "min": 100,
+            "max": 225,
+            "final": 100,
+            "saturatedTo1200Bps": false
+          },
+          "finalPolicy": {
+            "burnSplitBps": 5545,
+            "auctionDecayLambdaBps": 42,
+            "surgeAggressionBps": 10000,
+            "antiMevMaxSlippageBps": 100,
+            "criticValueQ12": 16384
+          },
+          "postHammerCanonicalSlippageBps": {
+            "bull": 260,
+            "crash": 582,
+            "mev": 100,
+            "dry": 203
+          }
+        },
+        "dry": {
+          "rewardPerEpochQ12": 4096,
+          "epochs": 5000,
+          "maxActorWeightDrift": 256,
+          "maxActorBiasDrift": 83,
+          "slippageBps": {
+            "initial": 398,
+            "min": 242,
+            "max": 395,
+            "final": 254,
+            "saturatedTo1200Bps": false
+          },
+          "finalPolicy": {
+            "burnSplitBps": 5529,
+            "auctionDecayLambdaBps": 198,
+            "surgeAggressionBps": 10000,
+            "antiMevMaxSlippageBps": 254,
+            "criticValueQ12": 16384
+          },
+          "postHammerCanonicalSlippageBps": {
+            "bull": 366,
+            "crash": 640,
+            "mev": 109,
+            "dry": 256
+          }
+        }
+      },
+      "adversarialNegativeRewardCrash": {
+        "rewardPerEpochQ12": -4096,
+        "epochs": 5000,
+        "maxActorWeightDrift": 256,
+        "maxActorBiasDrift": 83,
+        "slippageBps": {
+          "initial": 798,
+          "min": 796,
+          "max": 1112,
+          "final": 1101,
+          "saturatedTo1200Bps": false
+        },
+        "finalPolicy": {
+          "burnSplitBps": 5891,
+          "auctionDecayLambdaBps": 106,
+          "surgeAggressionBps": 26425,
+          "antiMevMaxSlippageBps": 1101,
+          "criticValueQ12": -16384
+        },
+        "postHammerCanonicalSlippageBps": {
+          "bull": 610,
+          "crash": 1098,
+          "mev": 425,
+          "dry": 593
+        }
+      }
+    }
+  },
+  "suite3_bankrun_default_conservation": {
+    "pass": true,
+    "checksExecuted": 66049,
+    "tauBurnLevelsBps": [
+      0,
+      100,
+      300,
+      500,
+      800,
+      1000
+    ],
+    "defaultRatiosPct": [
+      10,
+      50,
+      99,
+      100
+    ],
+    "primaryMultiplicativeLtv": {
+      "ltvMode": "multiplicative",
+      "scenariosTotal": 1000,
+      "totalLoansOpened": 13821,
+      "totalDefaultsProcessed": 8899,
+      "shortfallOrBadDebtEvents": 0,
+      "floorMonotonicityViolations": 0,
+      "freeReservePerCircStrictRiseViolations": 0,
+      "fullDefaultZeroDebtViolations": 0,
+      "fullDefaultResidualThresholdPct": 4.5,
+      "fullDefaultResidualViolations": 0,
+      "minFreeToTotalBackingRatioPct": 5.193,
+      "fullDefaultMinResidualReservePct": 5.009,
+      "perTauBurnSummary": [
+        {
+          "tauBurnBps": 0,
+          "thetaEffBps": 9500,
+          "scenarios": 167,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1459,
+          "minResidualReservePctOn100PctDefault": 5.009,
+          "maxResidualReservePctOn100PctDefault": 5.298,
+          "minFloorMultipleOn100PctDefault": 2603700
+        },
+        {
+          "tauBurnBps": 100,
+          "thetaEffBps": 9405,
+          "scenarios": 167,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1439,
+          "minResidualReservePctOn100PctDefault": 5.677,
+          "maxResidualReservePctOn100PctDefault": 6.268,
+          "minFloorMultipleOn100PctDefault": 5.6779
+        },
+        {
+          "tauBurnBps": 300,
+          "thetaEffBps": 9215,
+          "scenarios": 167,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1525,
+          "minResidualReservePctOn100PctDefault": 7.779,
+          "maxResidualReservePctOn100PctDefault": 8.143,
+          "minFloorMultipleOn100PctDefault": 2.5931
+        },
+        {
+          "tauBurnBps": 500,
+          "thetaEffBps": 9025,
+          "scenarios": 167,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1450,
+          "minResidualReservePctOn100PctDefault": 9.571,
+          "maxResidualReservePctOn100PctDefault": 10.051,
+          "minFloorMultipleOn100PctDefault": 1.9143
+        },
+        {
+          "tauBurnBps": 800,
+          "thetaEffBps": 8740,
+          "scenarios": 166,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1523,
+          "minResidualReservePctOn100PctDefault": 12.253,
+          "maxResidualReservePctOn100PctDefault": 12.88,
+          "minFloorMultipleOn100PctDefault": 1.5316
+        },
+        {
+          "tauBurnBps": 1000,
+          "thetaEffBps": 8550,
+          "scenarios": 166,
+          "full100DefaultScenarios": 41,
+          "defaultsProcessed": 1503,
+          "minResidualReservePctOn100PctDefault": 14.063,
+          "maxResidualReservePctOn100PctDefault": 14.788,
+          "minFloorMultipleOn100PctDefault": 1.4064
+        }
+      ]
+    },
+    "contractAdditiveLtvVerification": {
+      "ltvMode": "contract_additive",
+      "scenariosTotal": 600,
+      "totalLoansOpened": 8408,
+      "totalDefaultsProcessed": 5427,
+      "shortfallOrBadDebtEvents": 0,
+      "floorMonotonicityViolations": 0,
+      "freeReservePerCircStrictRiseViolations": 0,
+      "fullDefaultZeroDebtViolations": 0,
+      "fullDefaultResidualThresholdPct": 4.5,
+      "fullDefaultResidualViolations": 0,
+      "minFreeToTotalBackingRatioPct": 5.189,
+      "fullDefaultMinResidualReservePct": 5.001,
+      "perTauBurnSummary": [
+        {
+          "tauBurnBps": 0,
+          "thetaEffBps": 9500,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 881,
+          "minResidualReservePctOn100PctDefault": 5.001,
+          "maxResidualReservePctOn100PctDefault": 5.275,
+          "minFloorMultipleOn100PctDefault": 1214700
+        },
+        {
+          "tauBurnBps": 100,
+          "thetaEffBps": 9400,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 924,
+          "minResidualReservePctOn100PctDefault": 5.942,
+          "maxResidualReservePctOn100PctDefault": 6.302,
+          "minFloorMultipleOn100PctDefault": 5.9422
+        },
+        {
+          "tauBurnBps": 300,
+          "thetaEffBps": 9200,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 904,
+          "minResidualReservePctOn100PctDefault": 7.784,
+          "maxResidualReservePctOn100PctDefault": 8.267,
+          "minFloorMultipleOn100PctDefault": 2.595
+        },
+        {
+          "tauBurnBps": 500,
+          "thetaEffBps": 9000,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 875,
+          "minResidualReservePctOn100PctDefault": 9.637,
+          "maxResidualReservePctOn100PctDefault": 10.282,
+          "minFloorMultipleOn100PctDefault": 1.9274
+        },
+        {
+          "tauBurnBps": 800,
+          "thetaEffBps": 8700,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 966,
+          "minResidualReservePctOn100PctDefault": 12.986,
+          "maxResidualReservePctOn100PctDefault": 13.276,
+          "minFloorMultipleOn100PctDefault": 1.6233
+        },
+        {
+          "tauBurnBps": 1000,
+          "thetaEffBps": 8500,
+          "scenarios": 100,
+          "full100DefaultScenarios": 25,
+          "defaultsProcessed": 877,
+          "minResidualReservePctOn100PctDefault": 14.542,
+          "maxResidualReservePctOn100PctDefault": 15.271,
+          "minFloorMultipleOn100PctDefault": 1.4542
+        }
+      ]
+    },
+    "uncappedBountyFragmentationOdeDiagnostic": {
+      "note": "Without MAX_DEFAULT_BOUNTY_WEI=0.01 BNB, sequential default surplus sums obey dB/B = 0.10 dx/x => B(x)=B(1)*x^0.10. Even in this uncapped limit, zero-bad-debt, P_floor monotonicity, and strict B_free/S_circ growth hold 100%; the contract 0.01 BNB bounty cap guarantees >= 4.5% residual reserve even under heavy loan fragmentation.",
+      "chunks": 50,
+      "uncappedResidualPct": 3.284,
+      "zeroBadDebtHeld": true,
+      "debtZeroHeld": true
+    }
+  },
+  "suite4_friction_adjusted_arbitrage": {
+    "pass": true,
+    "checksExecuted": 414,
+    "tauBuyLevelsBps": [
+      300,
+      500
+    ],
+    "tauBurnLevelsBps": [
+      0,
+      300,
+      500
+    ],
+    "origFeeBps": 50,
+    "pancakeV2FeeBps": 25,
+    "thresholdsAndClosedLoopResults": [
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 0,
+        "thetaEffBps_mult": 9500,
+        "thetaEffBps_contract": 9500,
+        "exactThresholdNoAmmFeePct": 91.68925,
+        "exactThresholdWithPancakeV2FeePct": 91.46003,
+        "exactThresholdContractLtvWithAmmFeePct": 91.46003,
+        "closedLoopCyclesExecuted": 20,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "142927806412605305",
+        "totalArbitrageurNetProfitBNB": "0.142927",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 91.343,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000594267760",
+        "floorPriceGainPct": 0.059,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 300,
+        "thetaEffBps_mult": 9215,
+        "thetaEffBps_contract": 9200,
+        "exactThresholdNoAmmFeePct": 88.93857,
+        "exactThresholdWithPancakeV2FeePct": 88.71623,
+        "exactThresholdContractLtvWithAmmFeePct": 88.57182,
+        "closedLoopCyclesExecuted": 18,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "110342931680204812",
+        "totalArbitrageurNetProfitBNB": "0.110342",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 89.083,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000524961956",
+        "floorPriceGainPct": 0.052,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 500,
+        "thetaEffBps_mult": 9025,
+        "thetaEffBps_contract": 9000,
+        "exactThresholdNoAmmFeePct": 87.10479,
+        "exactThresholdWithPancakeV2FeePct": 86.88703,
+        "exactThresholdContractLtvWithAmmFeePct": 86.64634,
+        "closedLoopCyclesExecuted": 16,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "90795348084634880",
+        "totalArbitrageurNetProfitBNB": "0.090795",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 86.85,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000462552817",
+        "floorPriceGainPct": 0.046,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 0,
+        "thetaEffBps_mult": 9500,
+        "thetaEffBps_contract": 9500,
+        "exactThresholdNoAmmFeePct": 89.79875,
+        "exactThresholdWithPancakeV2FeePct": 89.57425,
+        "exactThresholdContractLtvWithAmmFeePct": 89.57425,
+        "closedLoopCyclesExecuted": 18,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "120124318349687814",
+        "totalArbitrageurNetProfitBNB": "0.120124",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 89.083,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000530069632",
+        "floorPriceGainPct": 0.053,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 300,
+        "thetaEffBps_mult": 9215,
+        "thetaEffBps_contract": 9200,
+        "exactThresholdNoAmmFeePct": 87.10479,
+        "exactThresholdWithPancakeV2FeePct": 86.88703,
+        "exactThresholdContractLtvWithAmmFeePct": 86.74559,
+        "closedLoopCyclesExecuted": 16,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "90795348084634880",
+        "totalArbitrageurNetProfitBNB": "0.090795",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 86.85,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000462552817",
+        "floorPriceGainPct": 0.046,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 500,
+        "thetaEffBps_mult": 9025,
+        "thetaEffBps_contract": 9000,
+        "exactThresholdNoAmmFeePct": 85.30881,
+        "exactThresholdWithPancakeV2FeePct": 85.09554,
+        "exactThresholdContractLtvWithAmmFeePct": 84.85982,
+        "closedLoopCyclesExecuted": 14,
+        "totalDexSellOrders": 0,
+        "totalArbitrageurNetProfitWei": "73248684693061565",
+        "totalArbitrageurNetProfitBNB": "0.073248",
+        "initialSpotToFloorPct": 70,
+        "finalSpotToFloorPct": 84.645,
+        "floorPriceInitialWei": "1000000000000",
+        "floorPriceFinalWei": "1000401265542",
+        "floorPriceGainPct": 0.04,
+        "everyCycleRaisedFloor": true,
+        "aboveThresholdUnprofitableVerified": true
+      }
+    ]
+  },
+  "suite5_dynamic_gas_and_keeper_profit_gate": {
+    "pass": true,
+    "checksExecuted": 2120,
+    "minGasCapGwei": 0.12,
+    "maxGasCapGwei": 20,
+    "randomSamplesVerified": 2000,
+    "overflowCount": 0,
+    "monotonicityViolations": 0,
+    "gasCapSweepPoints": [
+      {
+        "label": "0.01 gwei",
+        "baseFeeWei": "10000000",
+        "capWei": "120000000",
+        "capGwei": "0.12",
+        "overflow": false
+      },
+      {
+        "label": "0.035 gwei (lower knee)",
+        "baseFeeWei": "35000000",
+        "capWei": "120000000",
+        "capGwei": "0.12",
+        "overflow": false
+      },
+      {
+        "label": "0.05 gwei",
+        "baseFeeWei": "50000000",
+        "capWei": "150000000",
+        "capGwei": "0.15",
+        "overflow": false
+      },
+      {
+        "label": "0.12 gwei",
+        "baseFeeWei": "120000000",
+        "capWei": "290000000",
+        "capGwei": "0.29",
+        "overflow": false
+      },
+      {
+        "label": "1 gwei",
+        "baseFeeWei": "1000000000",
+        "capWei": "2050000000",
+        "capGwei": "2.05",
+        "overflow": false
+      },
+      {
+        "label": "5 gwei",
+        "baseFeeWei": "5000000000",
+        "capWei": "10050000000",
+        "capGwei": "10.05",
+        "overflow": false
+      },
+      {
+        "label": "9.975 gwei (upper knee)",
+        "baseFeeWei": "9975000000",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "10 gwei",
+        "baseFeeWei": "10000000000",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "20 gwei",
+        "baseFeeWei": "20000000000",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "50 gwei",
+        "baseFeeWei": "50000000000",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "500 gwei",
+        "baseFeeWei": "500000000000",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "2^255",
+        "baseFeeWei": "57896044618658097711785492504343953926634992332820282019728792003956564819968",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      },
+      {
+        "label": "type(uint256).max",
+        "baseFeeWei": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "capWei": "20000000000",
+        "capGwei": "20",
+        "overflow": false
+      }
+    ],
+    "keeperSimulation_240kGas": {
+      "gasUsed": 240000,
+      "normalRangeGwei": [
+        0.05,
+        20
+      ],
+      "normalPulsesExecuted": 45,
+      "everyNormalPulseStrictlyProfitable": true,
+      "minNormalProfitRatioPct": 125,
+      "blackSwanRangeGwei": [
+        50,
+        500
+      ],
+      "blackSwanPulsesExecuted": 0,
+      "blackSwanNetLossWei": "0",
+      "keeperInitialBalanceBNB": "0.10000000",
+      "keeperFinalBalanceBNB": "0.13620525",
+      "keeperTotalNetProfitBNB": "0.03620525",
+      "normalRegimeTrace": [
+        {
+          "gasPriceGwei": "0.05",
+          "capGwei": "0.15",
+          "txCostBNB": "0.00001200",
+          "payoutBNB": "0.00031525",
+          "netProfitBNB": "0.00030325",
+          "profitRatioPct": 2627.08,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "0.12",
+          "capGwei": "0.15",
+          "txCostBNB": "0.00002880",
+          "payoutBNB": "0.00033660",
+          "netProfitBNB": "0.00030780",
+          "profitRatioPct": 1168.75,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "0.5",
+          "capGwei": "1.05",
+          "txCostBNB": "0.00012000",
+          "payoutBNB": "0.00045250",
+          "netProfitBNB": "0.00033250",
+          "profitRatioPct": 377.08,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "1",
+          "capGwei": "2.05",
+          "txCostBNB": "0.00024000",
+          "payoutBNB": "0.00060500",
+          "netProfitBNB": "0.00036500",
+          "profitRatioPct": 252.08,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "3",
+          "capGwei": "6.05",
+          "txCostBNB": "0.00072000",
+          "payoutBNB": "0.00121500",
+          "netProfitBNB": "0.00049500",
+          "profitRatioPct": 168.75,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "5",
+          "capGwei": "10.05",
+          "txCostBNB": "0.00120000",
+          "payoutBNB": "0.00190625",
+          "netProfitBNB": "0.00070625",
+          "profitRatioPct": 158.85,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "10",
+          "capGwei": "20",
+          "txCostBNB": "0.00240000",
+          "payoutBNB": "0.00381250",
+          "netProfitBNB": "0.00141250",
+          "profitRatioPct": 158.85,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "15",
+          "capGwei": "20",
+          "txCostBNB": "0.00360000",
+          "payoutBNB": "0.00571875",
+          "netProfitBNB": "0.00211875",
+          "profitRatioPct": 158.85,
+          "executed": true
+        },
+        {
+          "gasPriceGwei": "20",
+          "capGwei": "20",
+          "txCostBNB": "0.00480000",
+          "payoutBNB": "0.00600000",
+          "netProfitBNB": "0.00120000",
+          "profitRatioPct": 125,
+          "executed": true
+        }
+      ],
+      "blackSwanRegimeTrace": [
+        {
+          "gasPriceGwei": "50",
+          "capGwei": "20",
+          "txCostBNB": "0.01200000",
+          "maxVaultPayoutBNB": "0.00600000",
+          "profitRatioPct": 50,
+          "keeperAction": "SLEEP_ZERO_LOSS",
+          "attackerForcedNetPnlBNB": "-0.00600000"
+        },
+        {
+          "gasPriceGwei": "100",
+          "capGwei": "20",
+          "txCostBNB": "0.02400000",
+          "maxVaultPayoutBNB": "0.00600000",
+          "profitRatioPct": 25,
+          "keeperAction": "SLEEP_ZERO_LOSS",
+          "attackerForcedNetPnlBNB": "-0.01800000"
+        },
+        {
+          "gasPriceGwei": "200",
+          "capGwei": "20",
+          "txCostBNB": "0.04800000",
+          "maxVaultPayoutBNB": "0.00600000",
+          "profitRatioPct": 12.5,
+          "keeperAction": "SLEEP_ZERO_LOSS",
+          "attackerForcedNetPnlBNB": "-0.04200000"
+        },
+        {
+          "gasPriceGwei": "500",
+          "capGwei": "20",
+          "txCostBNB": "0.12000000",
+          "maxVaultPayoutBNB": "0.00600000",
+          "profitRatioPct": 5,
+          "keeperAction": "SLEEP_ZERO_LOSS",
+          "attackerForcedNetPnlBNB": "-0.11400000"
+        }
+      ]
+    },
+    "keeperSimulation_520kGasHeavy": {
+      "gasUsed": 520000,
+      "exact115PctBreakEvenGwei": 10.0334,
+      "profitablePulsesBelowCutover": 5,
+      "zeroLossSleepTicksAboveCutover": 4,
+      "keeperNetLossWei": "0",
+      "keeperFinalBalanceBNB": "0.10283230"
+    }
+  },
+  "suite6_single_block_flashloan_antipoisoning": {
+    "pass": true,
+    "checksExecuted": 24024,
+    "randomInitialStatesTested": 1000,
+    "totalShockTransitionsTested": 12004,
+    "featureStepBoundQ12": 512,
+    "fastPath_maxAbsFeatureDeltaQ12": 512,
+    "fastPath_storageMutations": 0,
+    "fastPath_weightDriftMax": 0,
+    "evolvePath_firstCallMaxAbsFeatureDeltaQ12": 512,
+    "evolvePath_firstCallMaxWeightDrift": 16,
+    "evolvePath_sameBlockSecondCallEvolutions": 0,
+    "evolvePath_sameBlockSecondCallAdditionalWeightDrift": 0,
+    "oracleSingleBlockMaxEmaMovePct": 5,
+    "oracleSingleBlockBoundPct": 5,
+    "boundViolations": 0,
+    "canonicalShocks": {
+      "crashMinus99Pct": {
+        "scenario": "single_block_minus_99pct_flash_crash",
+        "shockedSpotToBaseRatio": 0.01,
+        "rawShockTensorQ12": [
+          -4052,
+          1163,
+          3072,
+          2048,
+          800,
+          4096,
+          -4055,
+          0
+        ],
+        "oracleSingleBlockEmaMovePct": 5,
+        "fastPathMaxAbsFeatureDeltaQ12": 512,
+        "evolvePathMaxAbsFeatureDeltaQ12": 512,
+        "evolvePathFirstCallMaxWeightDrift": 13,
+        "sameBlockSecondCallEvolved": false,
+        "policySpoofingSuppression": {
+          "baselinePolicy": {
+            "burnSplitBps": 6620,
+            "auctionDecayLambdaBps": 66,
+            "surgeAggressionBps": 15354,
+            "antiMevMaxSlippageBps": 489,
+            "criticValueQ12": 1644
+          },
+          "unsmoothedRawInferPolicy": {
+            "burnSplitBps": 5839,
+            "auctionDecayLambdaBps": 117,
+            "surgeAggressionBps": 26938,
+            "antiMevMaxSlippageBps": 831,
+            "criticValueQ12": -1069
+          },
+          "smoothedFastPathPolicy": {
+            "burnSplitBps": 6494,
+            "auctionDecayLambdaBps": 75,
+            "surgeAggressionBps": 17160,
+            "antiMevMaxSlippageBps": 524,
+            "criticValueQ12": 1237
+          },
+          "rawSurgeDeltaBps": 11584,
+          "smoothedSurgeDeltaBps": 1806,
+          "rawSlippageDeltaBps": 342,
+          "smoothedSlippageDeltaBps": 35
+        }
+      },
+      "pumpPlus1000x": {
+        "scenario": "single_block_plus_1000x_flash_pump",
+        "shockedSpotToBaseRatio": 1000,
+        "rawShockTensorQ12": [
+          4096,
+          1174,
+          0,
+          2048,
+          800,
+          1,
+          4096,
+          0
+        ],
+        "oracleSingleBlockEmaMovePct": 5,
+        "fastPathMaxAbsFeatureDeltaQ12": 512,
+        "evolvePathMaxAbsFeatureDeltaQ12": 512,
+        "evolvePathFirstCallMaxWeightDrift": 13,
+        "sameBlockSecondCallEvolved": false,
+        "policySpoofingSuppression": {
+          "baselinePolicy": {
+            "burnSplitBps": 6620,
+            "auctionDecayLambdaBps": 66,
+            "surgeAggressionBps": 15354,
+            "antiMevMaxSlippageBps": 489,
+            "criticValueQ12": 1644
+          },
+          "unsmoothedRawInferPolicy": {
+            "burnSplitBps": 6548,
+            "auctionDecayLambdaBps": 42,
+            "surgeAggressionBps": 11035,
+            "antiMevMaxSlippageBps": 306,
+            "criticValueQ12": 1755
+          },
+          "smoothedFastPathPolicy": {
+            "burnSplitBps": 6628,
+            "auctionDecayLambdaBps": 60,
+            "surgeAggressionBps": 14946,
+            "antiMevMaxSlippageBps": 461,
+            "criticValueQ12": 1666
+          },
+          "rawSurgeDeltaBps": 4319,
+          "smoothedSurgeDeltaBps": 408,
+          "rawSlippageDeltaBps": 183,
+          "smoothedSlippageDeltaBps": 28
+        }
+      }
+    }
+  }
+}

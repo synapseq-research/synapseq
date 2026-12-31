@@ -1,19 +1,19 @@
-# SYNAPSE-PQ27 (`NeuroQuantumFlapVaultV2`): On-Chain Actor-Critic Treasury Control, Gradual Dutch Burn Auctions, Post-Quantum Governance, and Non-Recourse Floor Credit on BNB Smart Chain
+# SynapseQ V3 (`NeuroQuantumFlapVaultV3`): Modular On-Chain Actor-Critic Control, Flash Dutch Burn Auctions, Post-Quantum Asset Custody, and Non-Recourse Floor Credit on BNB Smart Chain
 
 **Authors:** SynapseQ Research  
 **Repository:** `https://github.com/synapseq-research/synapseq`  
-**Version:** 1.0 | **Target Network:** BNB Smart Chain (`chainId = 56`)  
+**Version:** 2.0 (Modular Architecture, Pre-deployment V3 build) | **Target Network:** BNB Smart Chain (`chainId = 56`)  
 **Compiler:** Solidity `0.8.30` (`v0.8.30+commit.73712a01`, `viaIR: false`, optimizer `runs: 200`, `evmVersion: cancun`)
 
 ---
 
 ## Abstract
 
-Automated tax vaults deployed alongside bonding-curve token launchpads suffer from four recurring design flaws. Public AMM buybacks leak value to sandwich searchers, static allocation rules perform poorly across shifting liquidity regimes, ECDSA administrative keys introduce both centralization risk and long-term quantum exposure, and vaults without endogenous liquidity backing or self-funded maintenance lose liveness when trading slows or gas spikes. We specify **`NeuroQuantumFlapVaultV2` (`SYNAPSE-PQ27`)**, a zero-owner, non-pausable treasury protocol built for BNB Smart Chain (BSC) Flap Tax V6 tokens.
+Automated tax vaults deployed alongside bonding-curve token launchpads face four recurring structural defects. Public AMM buybacks leak capital to sandwich searchers, static split heuristics and slow single-stage price oracles lag sudden regime shifts, ECDSA keys expose both protocol governance and individual holder custody to centralization and long-horizon quantum risk, and monolithic vaults without endogenous liquidity backing or self-funded maintenance hit bytecode ceilings and stall when trading slows or gas rises. We specify **SynapseQ V3 (`NeuroQuantumFlapVaultV3`)**, a pre-deployment, zero-owner, non-pausable five-contract treasury protocol designed for BNB Smart Chain (`chainId = 56`) Flap Tax V6 tokens.
 
-The protocol splits native BNB tax inflows across four accounting-isolated chambers: a continuous gradual Dutch auction (CGDA) burn chamber driven by a wei-monotone Padé `[4/4]` exponential decay curve, a recursive buyback-and-burn chamber that routes automatically across the Flap bonding curve and graduated PancakeSwap V2 pools, a zero-liquidation credit bank backed by a segregated BNB floor reserve, and a basefee-anchored gas reimbursement tank for permissionless keepers. Allocation splits, auction decay speed, buyback aggression, and slippage ceilings are adjusted on-chain by `YulActorCriticBrain`, a bit-packed `int16` Actor-Critic controller stored in 15 EVM parameter slots with odd-symmetric `sdiv` arithmetic, read-only input filtering, and trust-region bounds anchored to offline weights. Deep parameter upgrades require simultaneous NIST FIPS-204 (`ML-DSA-65`) and FIPS-205 (`SLH-DSA-SHA2-128s`) signatures bound to a rolling hash chain, with automatic cutover to BSC BEP-736 native precompiles upon activation.
+SynapseQ V3 separates execution and custody across five immutable contracts: `NeuroQuantumFlapVaultV3` (Chambers 1, 2, and 4 plus tax routing), companion `SynapseFloorCreditBank` (Chamber 3 segregated native BNB floor reserve, zero-liquidation loans, and user-level `ML-DSA-65` Post-Quantum Vault Locks), `YulActorCriticBrain` (a 15-slot packed `int16` Actor-Critic controller with 5-regime classification and an 8-epoch packed experience replay ring), `DualPQHookeVerifier` (NIST FIPS-204 `ML-DSA-65` and FIPS-205 `SLH-DSA-SHA2-128s` verification with automatic BSC BEP-736 precompile cutover and stateless external user checks), and `SynapseUISchema` (stateless UI schema, venue pricing lens, oracle math, and keeper telemetry companion). Chamber 1 runs continuous gradual Dutch burn auctions with wei-monotone Padé `[4/4]` decay, zero-capital flash fills (`flashFillBurnAuction`), and incentivized `400`-block stale recycling (`recycleStaleAuction`). Chamber 2 routes recursive buy-and-burn cycles across the Flap bonding curve, PancakeSwap V2, and PancakeSwap V3 (factory-verified pool quotes, `sqrtPriceX96` fixed-point pricing, `exactInputSingle`, and post-swap WBNB cleanup) under a two-stage cross-block geometric EMA oracle with bounded `pokeOracle()` gas reimbursement. Chamber 3 extends post-quantum security from governance to any token holder through `repayBNBPQ`, including zero-debt perpetual `ML-DSA-65` custody with no minimum threshold while keeping expired debt positions permissionlessly settleable.
 
-We prove four protocol-level properties: bounded neural state evolution and flash-loan resistance (Theorem 1), credit-bank solvency under 100% simultaneous borrowing with zero bad debt on default (Theorem 2 and Proposition 2.1), monotonic non-decrease of the BNB-denominated floor backing ratio $P_{\text{floor}}$ across all state transitions including burn-taxed tokens (Theorem 3), and incentive-compatible keeper liveness with bounded gas-griefing exposure (Theorem 4). These guarantees apply strictly to vault accounting and BNB reserves, not to secondary-market token prices. We complement the proofs with BSC Mainnet fork benchmarks at Block `#142,582,112`, 286,736 property-based 256-bit arithmetic tests, and deterministic compilation artifacts.
+We prove protocol-level properties across all five contracts: bounded neural state evolution and single-block flash-loan resistance (Theorem 1), two-stage cross-block EMA manipulation bounds and overflow-free PancakeSwap V3 `sqrtPriceX96` pricing (Propositions 3.1 and 3.2), user-level post-quantum custody isolation (Proposition 5.1), flash-burn CEI conservation and cross-contract burn integrity (Proposition 6.1), credit-bank solvency with zero bad debt across debt-bearing and zero-debt positions (Theorem 2 and Proposition 2.1), monotonic non-decrease of the BNB-denominated floor backing ratio $P_{\text{floor}}$ across all transitions including burn-taxed tokens (Theorem 3), and incentive-compatible keeper liveness across pulses, stale recycles, and Stage 2 oracle confirmations (Theorem 4). These results apply strictly to vault and credit-bank BNB accounting, not to secondary-market token prices. We complement the proofs with BSC Mainnet fork benchmarks at Block `#142,603,219` (`12/12` suites passing), `434,610` property-based 256-bit arithmetic assertions across `9` suites, and deterministic Solidity `0.8.30` build artifacts.
 
 ---
 
@@ -26,51 +26,56 @@ Table 1 summarizes the notation used in Sections 1 through 11. Neural weights an
 | $S_{\text{total}}$ | $\mathbb{Z}_{>0}$ | Total supply of the bound Flap Tax V6 token (standard ERC-20, taxed token, or BEP-702 `CAS20`). |
 | $S_{\text{dead}}$ | $[0, S_{\text{total}})$ | Combined token balance held at `0x000000000000000000000000000000000000dEaD` and `0x0000000000000000000000000000000000000000`. |
 | $S_{\text{circ}}$ | $[S_{\min}, S_{\text{total}}]$ | Effective circulating supply, $S_{\text{circ}} \triangleq S_{\text{total}} - S_{\text{dead}}$, guarded by `MIN_CIRCULATING_GUARD` ($S_{\min} = 10^{18}$). |
-| $B_{\text{auction}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 1 CGDA reserve: `auctionFreeWei + activeAuction.bnbPayout`. |
-| $B_{\text{gatling}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 2 recursive buyback reserve (`gatlingReserveWei`). |
-| $B_{\text{free}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 3 liquid floor reserve (`floorReserveBNB`), segregated from Chambers 1, 2, and 4. |
-| $B_{\text{gas}}$ | $[0, B_{\text{gas}}^{\max}]$ | Chamber 4 gas tank (`gasTankWei`), capped at `MAX_GAS_TANK_WEI = 0.05 BNB` with overflow routed to $B_{\text{free}}$. |
-| $D = \sum_{i \in \mathcal{I}} d_i$ | $\mathbb{Z}_{\ge 0}$ (wei) | Aggregate active loan principal (`totalActiveDebtBNB`) across open positions $\mathcal{I}$. |
-| $C_{\text{total}} = \sum_{i \in \mathcal{I}} c_i$ | $[0, S_{\text{circ}} - S_{\min}]$ | Aggregate token collateral locked in the credit bank (`totalLockedCollateral`). |
-| $B_{\text{total}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Total floor accounting equity (`totalFloorBacking()`), $B_{\text{total}} \triangleq B_{\text{free}} + D$. |
+| $B_{\text{auction}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 1 CGDA reserve on `NeuroQuantumFlapVaultV3`: `auctionFreeWei + activeAuction.bnbPayout`. |
+| $B_{\text{gatling}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 2 recursive buyback reserve on `NeuroQuantumFlapVaultV3` (`gatlingReserveWei`). |
+| $B_{\text{free}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Chamber 3 liquid floor reserve held physically on `SynapseFloorCreditBank` (`floorReserveBNB`). |
+| $B_{\text{gas}}$ | $[0, B_{\text{gas}}^{\max}]$ | Chamber 4 gas tank on `NeuroQuantumFlapVaultV3` (`gasTankWei`), capped at `MAX_GAS_TANK_WEI = 0.05 BNB` with overflow forwarded to `creditBank.depositFloorReserve()`. |
+| $D = \sum_{i \in \mathcal{I}} d_i$ | $\mathbb{Z}_{\ge 0}$ (wei) | Aggregate active loan principal (`totalActiveDebtBNB`) on `SynapseFloorCreditBank` across open positions $\mathcal{I}$ ($d_i = 0$ for Mode A zero-debt PQ Vault Locks; $d_i \ge 0.001\text{ BNB}$ for Modes B and C). |
+| $C_{\text{total}} = \sum_{i \in \mathcal{I}} c_i$ | $[0, S_{\text{circ}} - S_{\min}]$ | Aggregate token collateral custodied in `SynapseFloorCreditBank` (`totalLockedCollateral`), spanning both debt-bearing loans and zero-debt PQ Vault Locks. |
+| $B_{\text{total}}$ | $\mathbb{Z}_{\ge 0}$ (wei) | Total floor accounting equity (`creditBank.totalFloorBacking()`), $B_{\text{total}} \triangleq B_{\text{free}} + D$. |
 | $P_{\text{floor}}$ | $\mathbb{R}_{\ge 0}$ | Vault floor backing ratio in BNB per circulating token, $P_{\text{floor}} \triangleq B_{\text{total}} / S_{\text{circ}}$. |
-| $\theta, \theta_{\text{eff}}, \tau_{\text{burn}}$ | $(0, 1)$ | Nominal LTV cap ($\theta = 0.95$), token burn-transfer tax rate $\tau_{\text{burn}} \in [0, 1)$, and tightened LTV $\theta_{\text{eff}} \le \theta(1 - \tau_{\text{burn}})$. |
+| $\theta, \theta_{\text{eff}}, \tau_{\text{burn}}$ | $(0, 1)$ | Nominal LTV cap ($\theta = 0.95$), token burn-transfer tax rate $\tau_{\text{burn}} \in [0, 1)$, and tightened LTV ceiling $\theta_{\text{eff}} \le \theta(1 - \tau_{\text{burn}})$. |
 | $\phi, \psi_f, \beta_{\text{def}}$ | $(0, 1)$ | Origination fee ($\phi = 0.005$), floor retention share ($\psi_f \ge 0.80$), and default-surplus bounty share ($\beta_{\text{def}} = 0.10$, capped at `0.01 BNB`). |
+| $E_t, P_{\text{obs}}, b_{\text{obs}}$ | $\mathbb{Z}_{\ge 0}$ | Two-stage oracle state: current `emaPriceWei`, staged cross-block observation `emaObsSpotWei`, and observation block `emaObsBlock` (`MIN_CONFIRM_BLOCKS = 6`, `MAX_OBS_AGE_BLOCKS = 32`, `MAX_STAGE2_STEPS = 4`). |
 | $x_t, \tilde{x}_t$ | $[-32768, 32767]^8$ | Raw and EMA-filtered 8-D market observation vectors (Q12, filtered into $[-4096, 4096]^8$). |
 | $h_{t-1}, h_t$ | $[-16384, 16384]^{16}$ | Pre-transition and post-transition 16-D recurrent hidden states (Q12). |
-| $\Theta_t, \Theta^{\text{anchor}}$ | $[-8192, 8192]^{229}$ | Live and PQ-approved anchor bit-packed `int16` neural parameter tensors (15 storage slots). |
+| $\Theta_t, \Theta^{\text{anchor}}$ | $[-8192, 8192]^{229}$ | Live and Dual-PQ anchor bit-packed `int16` neural parameter tensors (15 storage slots). |
 | $\pi(s_t), V(s_t)$ | $\mathcal{C} \times [-16384, 16384]$ | 4-D bounded Actor policy output and 1-D Critic state-value estimate. |
 | $R_t, \delta_t, \tilde{\delta}_t$ | $\mathbb{Z}$ (Q12) | On-chain reward ($[-4096, 4096]$), TD(0) error ($\gamma = 7/8$), and Huber-clipped error ($|\tilde{\delta}_t| \le 1024$). |
 | $Q(b), \lambda_t$ | $\mathbb{Z}_{>0}, \mathbb{R}_{>0}$ | CGDA required token burn quantity at elapsed blocks $\Delta b = b - b_0$ and decay rate (`auctionDecayLambdaBps`). |
-| $p_{\text{cap}}, p_{\text{eff}}, \rho_{\text{bounty}}$ | wei / ratio | Basefee-anchored gas reimbursement cap, effective price $\min(\texttt{tx.gasprice}, p_{\text{cap}})$, and keeper margin ($\rho_{\text{bounty}} = 0.25$). |
+| $p_{\text{cap}}, p_{\text{eff}}, \rho_{\text{bounty}}$ | wei / ratio | Basefee-anchored gas reimbursement cap, effective price $\min(\texttt{tx.gasprice}, p_{\text{cap}})$, and pulse keeper margin ($\rho_{\text{bounty}} = 0.25$). |
 
 ---
 
 ## 1. Introduction and Failure Modes of Launchpad Tax Vaults
 
-On high-throughput EVM chains such as BNB Smart Chain (nominal block interval $\Delta t_{\text{block}} \approx 0.45\text{ s}$), bonding-curve launchpads such as Flap Tax V6 forward native BNB trading taxes into modular vault contracts (`VaultBaseV3`). In practice, first-generation buyback vaults convert only a fraction of cumulative tax inflow into durable backing because of four structural defects.
+On high-throughput EVM networks such as BNB Smart Chain (nominal block interval $\Delta t_{\text{block}} \approx 0.45\text{ s}$), bonding-curve launchpads such as Flap Tax V6 forward native BNB trading taxes into modular vault contracts (`VaultBaseV3`). First-generation buyback vaults convert only a fraction of cumulative tax inflow into durable backing because of four structural defects.
 
 ### 1.1 Sandwich Extraction and LVR Leakage on Public Buybacks
 
-Suppose a vault accumulates native BNB and executes a public atomic swap of size $\Delta B$ against a constant-product pool $(x, y)$ with invariant $xy = k$ (or a bonding curve $P(q)$) and proportional fee $f \in [0, 1)$. Because the buyback transaction is deterministic and visible to block builders prior to inclusion [Daian et al., 2020], any slippage tolerance $\sigma > 0$ exposes a predictable sandwich attack.
+Suppose a vault accumulates native BNB and executes a public atomic swap of size $\Delta B$ against a constant-product pool $(x, y)$ with invariant $xy = k$ (or a bonding curve $P(q)$ or concentrated-liquidity pool) and proportional fee $f \in [0, 1)$. Because the buyback transaction is deterministic and visible to block builders prior to inclusion [Daian et al., 2020], any slippage tolerance $\sigma > 0$ creates a predictable sandwich target.
 
-An adversarial searcher inserts a front-run purchase $\Delta B_a$ that shifts reserves to $(x_1, y_1) = (xy / (y + (1-f)\Delta B_a),\, y + \Delta B_a)$, forces the vault's execution down to its minimum output constraint $q_{\min} = (1 - \sigma)\, q_{\text{spot}}(\Delta B)$, and back-runs by selling the tokens back to the pool. Neglecting fixed gas $g$ and $O(f^2)$ terms, extractable MEV grows with order size relative to pool depth $y$ and with exposed slippage slack:
+An adversarial searcher inserts a front-run purchase $\Delta B_a$ that shifts reserves to $(x_1, y_1) = (xy / (y + (1-f)\Delta B_a),\, y + \Delta B_a)$, pushes vault execution down to its minimum output constraint $q_{\min} = (1 - \sigma)\, q_{\text{spot}}(\Delta B)$, and back-runs by selling tokens back to the pool. Neglecting fixed gas $g$ and $O(f^2)$ terms, extractable MEV grows with order size relative to pool depth $y$ and with exposed slippage slack:
 
-$$\Pi_{\text{sandwich}}(\Delta B, \sigma) \;\approx\; \Delta B \cdot \min\!\left(\sigma,\; \frac{\Delta B}{y + \Delta B}\right) - 2 f \Delta B_a - g.$$
+$$\Pi_{\text{sandwich}}(\Delta B, \sigma) \;\approx\; \Delta B \cdot \min\left(\sigma,\; \frac{\Delta B}{y + \Delta B}\right) - 2 f \Delta B_a - g.$$
 
-On early-stage pools ($y \in [10, 200]\text{ BNB}$), static vaults frequently set $\sigma \in [0.02, 0.10]$ to avoid transaction reverts during volatility, losing $2\%\text{–}10\%$ of buyback capital per cycle in a recurring analog of Loss-Versus-Rebalancing (LVR) [Milionis et al., 2022].
+On early-stage pools ($y \in [10, 200]\text{ BNB}$), static vaults often set $\sigma \in [0.02, 0.10]$ to prevent reverts during volatility, losing $2\%$ to $10\%$ of buyback capital per cycle in a recurring analog of Loss-Versus-Rebalancing (LVR) [Milionis et al., 2022].
 
-### 1.2 Static Heuristics Under Shifting Market Regimes
+### 1.2 Static Heuristics, Single-Stage Oracle Lag, and Venue Rigidity
 
-Hardcoded tax splits, fixed execution cadences, and static slippage ceilings perform poorly when launchpad orderflow transitions across distinct regimes. Organic upward trends favor higher burn allocation; sudden $-20\%$ to $-40\%$ sell-offs require concentrated liquidity support while preserving floor backing; sandwich-heavy blocks require tight slippage bounds and auction clearing; low-volume sideways markets require faster auction decay to avoid capital stalls. Any fixed scalar policy $\pi_0 \in \mathcal{C}$ incurs linear regret relative to a state-dependent policy $\pi^*(s_t)$ across non-stationary trajectories.
+Hardcoded tax splits, fixed execution cadences, and static slippage ceilings perform poorly when launchpad orderflow transitions across distinct regimes. Organic upward trends favor higher burn allocation; sudden $-20\%$ to $-40\%$ drawdowns require concentrated liquidity support while preserving floor backing; sandwich-heavy blocks require tight slippage ceilings and auction clearing; low-volume sideways markets require faster auction decay to avoid capital stalls.
 
-### 1.3 ECDSA Admin Keys and Long-Term Quantum Exposure
+Similarly, single-stage clamped price oracles that cap EMA updates at $\pm 5\%$ per block resist single-block flash loans, but lag badly during genuine sustained repricings, leaving Dutch auctions priced below spot until dozens of unincentivized oracle updates occur. Launchpads on BSC also graduate tokens into either PancakeSwap V2 constant-product pairs or PancakeSwap V3 concentrated-liquidity pools; vaults hardcoded to V2 lose routing and price discovery upon V3 graduation.
 
-Most deployed treasury vaults rely on an EOA `owner`, an ECDSA multisig, or an ECDSA timelock. This introduces immediate key-custody asymmetry, since a compromised or colluding signer can weaken slippage limits or redirect funds. Over longer horizons, `secp256k1` ECDSA reduces to the Elliptic Curve Discrete Logarithm Problem (ECDLP) over a 256-bit prime field $\mathbb{F}_p$. Shor's algorithm [Shor, 1997] solves ECDLP in $O((\log p)^3)$ quantum operations using $O(\log p)$ logical qubits, permitting key recovery from any public key previously exposed on-chain. Pure-EVM post-quantum verification is possible today, but without an automatic path to native precompiles it locks contracts into multi-million-gas verification costs permanently.
+### 1.3 ECDSA Governance Keys, Holder Custody Risk, and Quantum Exposure
 
-### 1.4 Absence of Floor Backing and Keeper Gas Exhaustion
+Most treasury vaults rely on an EOA `owner`, an ECDSA multisig, or an ECDSA timelock, creating immediate custody asymmetry. Over longer horizons, `secp256k1` ECDSA reduces to the Elliptic Curve Discrete Logarithm Problem (ECDLP) over a 256-bit prime field $\mathbb{F}_p$, which Shor's algorithm [Shor, 1997] solves in $O((\log p)^3)$ quantum operations using $O(\log p)$ logical qubits.
 
-Pure buyback-and-burn tokens offer no balance-sheet floor: once BNB is spent on market swaps, it cannot back remaining supply during synchronized holder exits. Meanwhile, vaults that depend on a centralized operator wallet to pay gas lose liveness whenever the operator stops refilling BNB or base fees surge during congestion.
+Even protocols that adopt post-quantum governance leave individual token holders exposed if end-user token custody and loan repayment remain bound strictly to ECDSA keys. Extending post-quantum unlocking directly to token holders without compromising protocol solvency or governance state isolation requires a dedicated, stateless user verification path.
+
+### 1.4 Bytecode Ceilings, Floor Backing, and Keeper Liveness
+
+Pure buyback-and-burn tokens provide no balance-sheet floor once BNB is spent on market swaps. Conversely, embedding auctions, multi-venue routing, neural control, post-quantum verification, and floor credit inside one contract approaches EIP-170's `24,576`-byte runtime ceiling, leaving no room for flash-auction callbacks, PancakeSwap V3 routing, or user-level post-quantum custody, while mixing floor reserves and operating balances inside one account. Meanwhile, vaults that depend on an operator wallet to pay gas lose liveness during fee spikes or when maintenance functions such as oracle confirmations and stale auction recycles carry zero caller reimbursement.
 
 ---
 
@@ -78,207 +83,274 @@ Pure buyback-and-burn tokens offer no balance-sheet floor: once BNB is spent on 
 
 ### 2.1 Execution Environment
 
-`NeuroQuantumFlapVaultV2` targets BNB Smart Chain Mainnet (`chainId = 56`), where blocks arrive approximately every $\Delta t_{\text{block}} \approx 0.45\text{ s}$. All analytical bounds in Sections 4 through 7 are parameterized explicitly by block count $\Delta b$ and $\Delta t_{\text{block}} > 0$, so they remain valid if block times change.
+SynapseQ V3 (`NeuroQuantumFlapVaultV3` and its four companion contracts) targets BNB Smart Chain Mainnet (`chainId = 56`), where blocks arrive approximately every $\Delta t_{\text{block}} \approx 0.45\text{ s}$. All analytical bounds in Sections 3 through 7 are parameterized explicitly by block count $\Delta b$ and $\Delta t_{\text{block}} > 0$, so they remain valid if block intervals change.
 
-The vault inherits `VaultBaseV3` (`contracts/flap/FlapVaultBase.sol`) and binds immutably to canonical BSC mainnet infrastructure: Flap Portal (`0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0`), PancakeSwap V2 Router (`0x10ED43C718714eb63d5aA57B78B54704E256024E`), PancakeSwap V2 Factory (`0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73`), and WBNB (`0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`). It detects bonding-curve trading (`TokenStatus.Tradable`) versus graduated PancakeSwap V2 execution (`TokenStatus.DEX`) automatically without administrative input. Through `BscPqcAndCas20Lib` (`contracts/lib/BscPqcAndCas20Lib.sol`), all ERC-20 calls omit `token.code.length > 0` preconditions, supporting both standard/taxed EVM tokens and zero-bytecode BEP-702 `CAS20` precompiled tokens (factory `0xCA5f000000000000000000000000000000000000`).
+`NeuroQuantumFlapVaultV3` inherits `VaultBaseV3` (`contracts/flap/FlapVaultBase.sol`) and binds immutably to canonical BSC Mainnet infrastructure:
+- Flap Portal (`IPortal`): `0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0`
+- Flap Guardian (`VaultBase`): `0x9e27098dcD8844bcc6287a557E0b4D09C86B8a4b`
+- PancakeSwap V2 Router: `0x10ED43C718714eb63d5aA57B78B54704E256024E`
+- PancakeSwap V2 Factory: `0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73`
+- PancakeSwap V3 SmartRouter: `0x13f4EA83D0bd40E75C8222255bc855a974568Dd4`
+- PancakeSwap V3 Factory: `0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865`
+- Wrapped BNB (`WBNB`): `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`
+- BEP-702 `CAS20` Factory: `0xCA5f000000000000000000000000000000000000`
 
-For post-quantum governance, BSC BEP-736 (the Hooke hard fork) specifies native verification precompiles at `0x0000000000000000000000000000000000000071` (`ML-DSA-65`) and `0x0000000000000000000000000000000000000072` (`SLH-DSA-SHA2-128s`). Before Hooke activates, `STATICCALL` to either address returns empty bytes `0x`. Once active, both return a canonical 32-byte word (`1` for valid, `0` for invalid).
+Venue resolution automatically distinguishes Flap bonding-curve execution (`DexVenue.FLAP_CURVE`) from graduated PancakeSwap V2 (`DexVenue.PANCAKE_V2`) and graduated PancakeSwap V3 (`DexVenue.PANCAKE_V3`) execution using Flap Portal metadata and factory-verified pool matching, without administrative intervention. Through `BscPqcAndCas20Lib` (`contracts/lib/BscPqcAndCas20Lib.sol`), all ERC-20 interactions use fixed 32-byte Yul return buffers and omit `token.code.length > 0` preconditions, supporting standard ERC-20 tokens, fee-on-transfer tokens, and zero-bytecode BEP-702 `CAS20` assets.
+
+For post-quantum verification, BSC BEP-736 (the Hooke hard fork) specifies native verification precompiles at `0x0000000000000000000000000000000000000071` (`ML-DSA-65`) and `0x0000000000000000000000000000000000000072` (`SLH-DSA-SHA2-128s`). Before Hooke activates, `STATICCALL` to either address returns empty bytes `0x`. Once active, both return a canonical 32-byte word (`1` for valid, `0` for invalid), and probing either precompile with `0x01020304` returns a canonical 32-byte `0`.
 
 ### 2.2 Threat Model
 
-We consider five classes of adversaries $\mathcal{A}_1, \dots, \mathcal{A}_5$ that may collude subject to their resource constraints.
+We consider five classes of adversaries $\mathcal{A}_1, \dots, \mathcal{A}_5$ that may collude subject to their resource bounds.
 
-**$\mathcal{A}_1$ (Single-Block Flash-Loan Manipulator)** controls unbounded intra-block capital via flash loans, can distort spot AMM reserves arbitrarily within one block $b$, and can invoke permissionless vault functions multiple times inside block $b$ to attempt weight corruption, fast-path policy spoofing, or credit-bank exploitation.
+**$\mathcal{A}_1$ (Single-Block Flash-Loan and Callback Manipulator)** controls unbounded intra-block capital via flash loans, can distort spot AMM or V3 pool prices arbitrarily within one block $b$ (or across two consecutive blocks), can invoke permissionless vault entrypoints multiple times inside block $b$, and can deploy malicious `IFlashBurnReceiver` contracts attempting to reenter, siphon extra vault BNB, or trigger `creditBank.defaultAndBurn` inside a flash callback to spoof token burning.
 
-**$\mathcal{A}_2$ (MEV Searcher and Block Builder)** observes public orderflow, reorders intra-block transactions, inserts arbitrary front-run and back-run swaps, and competes against $N \ge 2$ rational independent solvers in BSC block auctions.
+**$\mathcal{A}_2$ (MEV Searcher and Block Builder)** observes public orderflow, reorders intra-block transactions, inserts front-run and back-run swaps across Flap Portal, PancakeSwap V2, or PancakeSwap V3, and competes against $N \ge 2$ rational solvers in BSC block auctions (including zero-capital flash solvers).
 
-**$\mathcal{A}_3$ (Multi-Block RL Poisoning Adversary)** holds bounded capital $C_{\text{adv}} < \infty$ and executes multi-block wash trading (paying mandatory Flap trading tax $\tau_{\text{flap}}$, pool fees $f_{\text{amm}}$, and gas) or exploits prolonged streaks of positive rewards to push Actor weights toward extreme outputs such as maximum slippage.
+**$\mathcal{A}_3$ (Multi-Block RL Poisoning Adversary)** holds bounded capital $C_{\text{adv}} < \infty$ and executes multi-block wash trading (paying Flap tax $\tau_{\text{flap}}$, pool fees $f_{\text{amm}}$, and gas), spams dust loans to trigger brain signals, or exploits prolonged streaks of positive rewards to push Actor weights toward extreme outputs such as maximum slippage.
 
-**$\mathcal{A}_4$ (Quantum and Replay Adversary)** holds a fault-tolerant quantum computer capable of breaking `secp256k1` ECDSA in polynomial time, may additionally break at most one of the two post-quantum primitives (either Module-LWE/SIS underlying `ML-DSA-65` or SHA-2 underlying `SLH-DSA-SHA2-128s`), and attempts cross-action signature replay or precompile-downgrade attacks.
+**$\mathcal{A}_4$ (Quantum, Key-Theft, and Replay Adversary)** holds a fault-tolerant quantum computer capable of breaking `secp256k1` ECDSA in polynomial time (or steals a holder's ECDSA private key), may additionally break at most one of the two post-quantum primitives (either Module-LWE/SIS underlying `ML-DSA-65` or SHA-2 underlying `SLH-DSA-SHA2-128s`) against governance, and attempts cross-action, cross-loan, or cross-recipient replay as well as precompile-downgrade attacks.
 
-**$\mathcal{A}_5$ (Gas-Griefing and Liveness Adversary)** submits maintenance transactions with inflated `tx.gasprice` (e.g., $1000\times$ base fee) to drain the gas tank, attempts to trigger double-counting of pending BNB outflows during Checks-Effects-Interactions (CEI) transitions, or attempts to stall auctions during sharp price rallies.
+**$\mathcal{A}_5$ (Gas-Griefing and Liveness Adversary)** submits maintenance transactions (`pulseNeuralBurn`, `pokeOracle`, `recycleStaleAuction`) with inflated `tx.gasprice` (such as $1000\times$ base fee) to drain Chamber 4, attempts CEI pending-outflow double-counting, creates spoofed or zero-liquidity V3 pools, or tries to stall auctions during sharp price moves.
 
-| Adversary | Attack Objective | Mechanism in `SYNAPSE-PQ27` | Result |
+| Adversary | Attack Objective | Mechanism in SynapseQ V3 | Result |
 | :--- | :--- | :--- | :--- |
-| $\mathcal{A}_1$ | Corrupt weights, spoof single-block policy, or exploit floor loans | `MIN_EVOLVE_BLOCKS = 3`, dual-path read-only EMA + `±1024` step clamp, 1-update-per-block EMA oracle (`±20%` clamp), oracle-free $P_{\text{floor}} = B_{\text{total}}/S_{\text{circ}}$ | Theorems 1(a), 2, 3 |
-| $\mathcal{A}_2$ | Sandwich vault buybacks for $2\%\text{–}10\%$ LVR extraction | Inverse-MEV CGDA burn auction (monotone Padé `[4/4]`), panic floor boost (`+20%`), `min(emaPriceWei, preSpot)` slippage floor | Lemma 6.1, Prop. 1 |
-| $\mathcal{A}_3$ | Drift Actor outputs via wash trading, rounding bias, or positive-reward saturation | Time-aligned $h_{t-1}$ TD(0), odd-symmetric `sdiv`, Huber clip (`±1024`), step clip (`±16`), PQ-anchored Actor trust envelope (`\|w - w_anchor\| <= 256`) + L2 pull, hard output bounds $\Pi_{\mathcal{C}}$ | Theorem 1(b)–(d) |
-| $\mathcal{A}_4$ | Break ECDSA, replay signatures across actions, downgrade precompiles, or deploy bad weights | Zero ECDSA `owner = address(0)`, Dual-PQ (`ML-DSA-65` $\wedge$ `SLH-DSA-128s`), `bytes32 action` domain separation, rolling hash chain, BEP-736 no-fallback enforcement, 5-rule on-chain benchmark | Theorem 5.1, Sec. 5.2–5.3 |
-| $\mathcal{A}_5$ | Drain gas tank, inflate accounting on CEI outflows, or stall auctions | Basefee-anchored cap `clamp(2*basefee + 0.05 gwei, 0.12, 20 gwei)`, `_syncTaxWithReservedOutflow(pendingOutflowWei)`, permissionless `pokeOracle()` and `recycleStaleAuction()` | Sec. 3.2, 6.1, Theorem 4 |
+| $\mathcal{A}_1$ | Spoof two-stage EMA, relax same-tx slippage, steal flash-burn credit via `defaultAndBurn`, or exploit loans | `MIN_EVOLVE_BLOCKS = 3`, dual-path EMA + `±1024` clamp, 2-stage EMA (`MIN_CONFIRM_BLOCKS = 6`, `MAX_OBS_AGE_BLOCKS = 32`, `MAX_STAGE2_STEPS = 4`, post-Stage-2 obs clear, pre-tx `prevEma` lock), `defaultedDelta` subtraction and `vaultBalBefore - bnbPayout` check in `flashFillBurnAuction`, oracle-free $P_{\text{floor}}$ | Prop. 3.1, Thm. 1(a), Prop. 6.1, Thm. 2, 3 |
+| $\mathcal{A}_2$ | Sandwich public buybacks across Flap/V2/V3 or extract excess CGDA rent | Inverse-MEV CGDA + zero-capital `flashFillBurnAuction`, exact `tokensBurnedDead >= req` on standard fills, monotone Padé `[4/4]`, panic floor boost (`+20%`), `min(prevEma, preSpot)` with V2/V3 fee accounting, post-swap WBNB zero-approval and unwrap refund | Lemma 6.1, Prop. 1, Sec. 3.5 |
+| $\mathcal{A}_3$ | Drift Actor outputs via wash trading, dust-loan spam, rounding bias, or positive-reward saturation | Time-aligned $h_{t-1}$ TD(0), odd-symmetric `sdiv`, Huber clip (`±1024`), step clip (`±16`), Dual-PQ Actor anchor envelope (`\|w - w_anchor\| <= 256`) + L2 pull, `MIN_DEBT_PRINCIPAL_WEI = 0.001 BNB` and `MIN_BRAIN_SIGNAL_PRINCIPAL_WEI = 0.005 BNB` on debt loans, fixed output bounds $\Pi_{\mathcal{C}}$ | Theorem 1(b)-(d), Sec. 3.3 |
+| $\mathcal{A}_4$ | Break ECDSA on governance or holder custody, replay signatures, downgrade precompiles, upload bad weights | Zero ECDSA `owner = 0x0000000000000000000000000000000000000000`, Dual-PQ governance hash chain, user-level `ML-DSA-65` PQ Vault Locks (`repayBNBPQ`), BEP-736 no-fallback enforcement, 5-rule on-chain benchmark | Thm. 5.1, Prop. 5.1, Sec. 5.3-5.4 |
+| $\mathcal{A}_5$ | Drain Chamber 4 via `pokeOracle`/`recycleStaleAuction`/`pulseNeuralBurn`, spoof V3 pools, inflate CEI balances, stall auctions | Basefee-anchored cap `clamp(2*basefee + 0.05 gwei, 0.12, 20 gwei)`, `pokeOracle` pays `100%` actual bounded gas (`<= 0.0005 BNB`) only on Stage 2 confirm + `20`-block cooldown, `400`-block recycle (`<= 0.001 BNB`), factory `getPool` + `liquidity() > 0` + `[MIN_SQRT_RATIO, MAX_SQRT_RATIO]`, `try/catch` isolation on `onCreditBankEvent`, physical Chamber 3 isolation | Sec. 3.3-3.5, Sec. 6.3, Thm. 4 |
 
 ---
 
-## 3. Coupled Four-Chamber Architecture
+## 3. Modular Five-Contract Architecture and Cross-Contract Conservation
 
-`NeuroQuantumFlapVaultV2` operates as a coupled treasury controller across four segregated native BNB chambers (`auction`, `gatling`, `floor`, `gasTank`), scheduled by `YulActorCriticBrain` and governed solely through `DualPQHookeVerifier`.
+### 3.1 Five-Contract Decomposition and EIP-170 Rationale
 
-### 3.1 System Topology
+Single-vault designs that bundle tax routing, auctions, DEX execution, neural scheduling, and floor credit inside one bytecode unit saturate EIP-170's `24,576`-byte runtime ceiling. SynapseQ V3 resolves this constraint while strengthening custody isolation by decomposing the protocol into five immutable contracts and two internal libraries (exact bytecode sizes from `artifacts/reproducibility-manifest.json`):
+
+1. **`NeuroQuantumFlapVaultV3`** (`contracts/NeuroQuantumFlapVaultV3.sol`, `21,228 B` runtime, `86.38%` of EIP-170, `3,348 B` headroom): `VaultBaseV3` tax receiver and Chambers 1, 2, and 4 coordinator handling tax splitting, two-stage EMA updates, Stage-2-gated `pokeOracle()`, CGDA auctions (`fillBurnAuction`, `flashFillBurnAuction`, `recycleStaleAuction`), and recursive buyback-and-burn across Flap Curve, PancakeSwap V2, and PancakeSwap V3.
+2. **`SynapseFloorCreditBank`** (`contracts/SynapseFloorCreditBank.sol`, `11,714 B` runtime, `47.66%` of EIP-170, `12,862 B` headroom): Independent Chamber 3 central bank holding `floorReserveBNB` on its own balance sheet, executing dynamic-LTV zero-liquidation loans (`borrowBNB`, `repayBNB`, `defaultAndBurn`) with `0.001 BNB` debt principal minimum and `try/catch`-isolated companion signaling, and supporting user-level `ML-DSA-65` Post-Quantum Vault Locks (`repayBNBPQ`) with zero minimum threshold in Mode A.
+3. **`YulActorCriticBrain`** (`contracts/YulActorCriticBrain.sol`, `12,728 B` runtime, `51.79%` of EIP-170, `11,848 B` headroom): 15-slot packed `int16` Yul Actor-Critic engine, Dual-PQ anchor trust region, 5-rule anti-regression benchmark, 5-regime classifier (`currentRegimeTelemetry()`), and 8-epoch single-slot packed experience replay ring (`getReplayHistory()`, storing full `uint48 epoch`).
+4. **`DualPQHookeVerifier`** (`contracts/DualPQHookeVerifier.sol`, `5,928 B` runtime, `24.12%` of EIP-170, `18,648 B` headroom): Immutable verifier for Dual-PQ hash-chain governance (`consumeDualPQHashChain`), single-PQ operational triggers (`consumeSingleMLDSA`), and stateless user signature verification (`verifyExternalMLDSA`), routing automatically to BSC BEP-736 precompiles `0x0000000000000000000000000000000000000071` and `0x0000000000000000000000000000000000000072`.
+5. **`SynapseUISchema`** (`contracts/lib/SynapseSchemaLib.sol`, `16,205 B` runtime, `65.94%` of EIP-170, `8,371 B` headroom): Zero-storage immutable companion deployed in `NeuroQuantumFlapVaultV3`'s constructor that serves `buildUISchema()`, `computeRequiredAuctionTokens()`, `readPortalMeta()`, `resolveVenueAndPrice()` (Flap, PancakeSwap V2, and factory-verified PancakeSwap V3), `computeOracleStep()`, `computeMarketTensor()`, `computeBurnRewardAndFloorDelta()`, `computeNewAuctionParams()`, `buildPulsePreview()`, and `buildTelemetry()` via `STATICCALL`.
+
+Two internal Solidity libraries (`SynapseMathLib` and `BscPqcAndCas20Lib`) inline pure math and zero-extcodesize ERC-20 / BEP-702 `CAS20` calls without external delegatecall surfaces.
+
+Separating `SynapseFloorCreditBank` into its own contract provides physical balance-sheet isolation: no swap, flash-burn callback, or gas-tank transfer on `NeuroQuantumFlapVaultV3` can spend or reenter Chamber 3's native BNB balance, because `floorReserveBNB` sits at `address(creditBank).balance` rather than `address(vault).balance`.
+
+### 3.2 System Topology
 
 ```mermaid
 flowchart TB
-    TAX["Flap Tax V6 Native BNB Stream (receive + _syncTaxWithReservedOutflow)"] --> ROUTER["Dynamic 4-Chamber Router (Actor Policy)"]
-    BRAIN["YulActorCriticBrain (15-Slot INT16 Actor-Critic + Anchor Envelope)"] -->|"burnSplit, lambda, surgeMult, maxSlippage"| ROUTER
-    BRAIN -->|"Decay lambda_t + Panic Boost"| CGDA["Chamber 1: CGDA Burn Auction (fillBurnAuction / recycleStaleAuction)"]
-    BRAIN -->|"Hidden State h_t + Policy"| GATLING["Chamber 2: 0.45s Recursive Buyback + 3x Surge (pulseNeuralBurn)"]
+    TAX["Flap Tax V6 Native BNB Stream (NeuroQuantumFlapVaultV3 receive)"] --> ROUTER["Dynamic 4-Chamber Tax Router (_syncTaxWithReservedOutflow)"]
+    BRAIN["YulActorCriticBrain (15-Slot INT16 Actor-Critic + 5 Regimes + 8-Epoch Replay Ring)"] -->|"burnSplit, lambda, surgeMult, maxSlippage"| ROUTER
+    BRAIN -->|"Decay lambda_t + Panic Boost"| CGDA["Chamber 1: CGDA + Flash Burn (fillBurnAuction / flashFillBurnAuction / recycleStaleAuction)"]
+    BRAIN -->|"Hidden State h_t + Policy"| GATLING["Chamber 2: Recursive Buy-and-Burn (Flap Curve / PancakeV2 / PancakeV3)"]
+    LENS["SynapseUISchema (Stateless View, Oracle, & V2/V3 Venue Lens)"] -.->|"STATICCALL: UI Schema, V2/V3 Price, EMA Step, CGDA Math, Telemetry"| ROUTER
 
     ROUTER -->|"40% of burnSplit"| CGDA
     ROUTER -->|"60% of burnSplit"| GATLING
-    ROUTER -->|"20%-45% + Gas Overflow"| FLOOR["Chamber 3: floorReserveBNB + Zero-Liq Credit Bank (borrowBNB / repayBNB / defaultAndBurn)"]
-    ROUTER -->|"5% Capped at 0.05 BNB"| GASTANK["Chamber 4: gasTankWei (Basefee-Anchored Cap + >=1.15x Bounty Rail)"]
+    ROUTER -->|"20%-45% + Gas Overflow -> depositFloorReserve()"| BANK["Chamber 3: SynapseFloorCreditBank (Segregated floorReserveBNB + Loans + PQ Vault Lock)"]
+    ROUTER -->|"5% Capped at 0.05 BNB"| GASTANK["Chamber 4: gasTankWei (Basefee-Anchored Cap + Pulse/Recycle/Stage-2 Poke Rails)"]
 
-    CGDA -->|"Native burn() or Burn Address (-S_circ -> +P_floor)"| DEAD["Irreversible Supply Contraction (burn / DEAD)"]
-    GATLING -->|"Chained Portal/PancakeV2 Buy-and-Burn (-S_circ -> +P_floor)"| DEAD
-    FLOOR -->|"defaultAndBurn: 100% Collateral Burn + >=90% Surplus Retained"| DEAD
+    CGDA -->|"Native burn() or DEAD (-S_circ -> +P_floor)"| DEAD["Irreversible Supply Contraction (burn / DEAD)"]
+    GATLING -->|"Flap Portal / PancakeV2 / PancakeV3 exactInputSingle (-S_circ -> +P_floor)"| DEAD
+    BANK -->|"defaultAndBurn: 100% Collateral Burn (Debt Loans Only)"| DEAD
 
-    FLOOR -->|"0.5% Origination Fee: 80% Floor / 20% GasTank"| GASTANK
-    GASTANK -->|"Bounded Payout >= 1.15x Gas (Zero Operator Outlay)"| KEEPERS["Permissionless Keepers / Searchers"]
-    KEEPERS -.->|"Trigger / Recycle"| CGDA
+    BANK -->|"0.5% Origination Fee: <=20% -> depositGasTank()"| GASTANK
+    BANK -->|"try/catch onCreditBankEvent(3/4, rewardQ12, floorDeltaBps)"| BRAIN
+    GASTANK -->|"Bounded Payouts (Pulse / Stale Recycle / Stage-2 Poke)"| KEEPERS["Permissionless Keepers & Flash Solvers"]
+    KEEPERS -.->|"Zero-Capital Flash Fill / Stale Recycle (400 blks)"| CGDA
     KEEPERS -.->|"Trigger Pulse"| GATLING
-    KEEPERS -.->|"Settle Expired Loans"| FLOOR
-    KEEPERS -.->|"Advance EMA"| ORACLE["Permissionless EMA Price Oracle (pokeOracle)"]
+    KEEPERS -.->|"Settle Expired Debt Loans"| BANK
+    KEEPERS -.->|"Stage-2 Funded pokeOracle()"| ORACLE["Two-Stage Cross-Block Geometric EMA Oracle (6-32 blk window, <=4 steps)"]
     ORACLE --> BRAIN
 
-    CGDA -->|"Coupling B: fillLatencyBlocks, burnEfficiency"| BRAIN
-    GATLING -->|"Coupling A: realizedSlippage L_slip, burnYield"| BRAIN
-    FLOOR -->|"Coupling C: +Delta P_floor Reward, Utilization"| BRAIN
-
-    PQ["DualPQHookeVerifier (ML-DSA-65 + SLH-DSA-128s + Action Domain + BEP-736)"] -->|"5-Rule Anti-Regression Gate + Anchor Reset"| BRAIN
+    PQ["DualPQHookeVerifier (ML-DSA-65 + SLH-DSA-128s + BEP-736 0x0000000000000000000000000000000000000071 / 0x0000000000000000000000000000000000000072)"] -->|"consumeDualPQHashChain + 5-Rule Gate"| BRAIN
+    PQ -->|"verifyExternalMLDSA (Stateless User Check)"| BANK
 ```
 
-Plain-text ASCII overview of the same capital and telemetry graph:
+Plain-text ASCII summary of the five-contract capital and verification graph:
 
 ```text
-         +-----------------------------------------------------------------------+
-         | Flap Tax V6 Native BNB Stream -> _syncTaxWithReservedOutflow(outflow) |
-         +-----------------------------------+-----------------------------------+
-                                             |
-                                             v
-         +-----------------------------------------------------------------------+
-         | Dynamic 4-Chamber Router  <---  pi(s_t) [YulActorCriticBrain]         |
-         | (burnSplit in [50%, 75%], gas=5% capped 0.05 BNB, floor=20%..45%+)    |
-         +--------+-----------------+----------------------+---------------------+
-                  |                 |                      |                     |
-      Chamber 1   |    Chamber 2    |      Chamber 3       |      Chamber 4      |
-    40% burnSplit |  60% burnSplit  |  20%-45% + overflow  |  5% cap 0.05 BNB    |
-                  v                 v                      v                     v
-      +------------------+ +-----------------+ +---------------------+ +-----------------+
-      | Inverse-MEV CGDA | | 0.45s Recursive | | Monotonic Floor     | | Basefee-Anchored|
-      | Pade [4/4] Decay | | Buyback Engine  | | Zero-Liq Credit Bank| | Gas Tank &      |
-      | fillBurnAuction  | | + 3x Surge      | | borrow/repay/       | | >=1.15x Bounty  |
-      | recycleStaleAuct | | pulseNeuralBurn | | defaultAndBurn      | | (Floor Isolated)|
-      +---------+--------+ +--------+--------+ +----+----------+-----+ +--------+--------+
-                |                   |               |          |                |
-                | burn() / DEAD     | burn() / DEAD | 0.5% Fee | Default:       | Pays
-                v                   v               | 20% Gas  | 100% Burn +    | Keepers
-         +------------------------------------------+----+     | >=90% of 5%    v
-         | Irreversible Supply Contraction (-S_circ)     |     | Surplus     [Permissionless
-         | => Strict P_floor Accretion (+Delta P_floor)  |<----+ Kept         Keepers &
-         +----------------------+------------------------+                    pokeOracle()]
-                                |
-          (Couplings A/B/C/D: +Delta P_floor, eta_burn, L_slip,
-           fillLatencyBlocks, panicFloorBoost) ---> [YulActorCriticBrain]
-                                                           ^
-                                                           | Action-Bound Dual-PQ
-                                                           | + 5-Rule Benchmark Gate
-                                                    [DualPQHookeVerifier]
-                                                    (ML-DSA-65 + SLH-DSA-128s + BEP-736)
+  +-------------------------------------------------------------------------------+
+  | Flap Tax V6 BNB Stream -> NeuroQuantumFlapVaultV3._syncTaxWithReservedOutflow |
+  | [Stateless Lens: SynapseUISchema via STATICCALL for V2/V3, EMA & telemetry]   |
+  +---------------------------------------+---------------------------------------+
+                                          |
+                                          v
+  +-------------------------------------------------------------------------------+
+  | Dynamic 4-Chamber Router <--- pi(s_t) [YulActorCriticBrain: 5 Regimes + Ring] |
+  +----------+-------------------+-------------------------+----------------------+
+             |                   |                         |
+   Chamber 1 |         Chamber 2 |               Chamber 3 |            Chamber 4
+ 40% burnSpl |       60% burnSpl |      20%-45% + overflow |     5% cap 0.05 BNB
+             v                   v                         v                      v
+  +-------------------+ +-----------------+ +-----------------------------+ +------------------+
+  | CGDA + Flash Burn | | Recursive Buy   | | SynapseFloorCreditBank      | | gasTankWei       |
+  | fillBurnAuction   | | Flap Curve /    | | (Own Contract Balance Sheet)| | Pulse <=0.006    |
+  | flashFillBurn...  | | PancakeSwap V2  | | Mode A: 0-Debt PQ Lock (0+) | | Recycle <=0.001  |
+  | recycleStale(400) | | PancakeSwap V3  | | Mode B/C: >=0.001 BNB Loans | | Stage2 Poke      |
+  +---------+---------+ +--------+--------+ | repayBNBPQ (ML-DSA-65)      | |  100% <=0.0005   |
+            |                    |          | defaultAndBurn (debt > 0)   | +--------+---------+
+            | burn() / DEAD      | burn()   +----+---------------+--------+          |
+            v                    v               |               |                   v
+  +----------------------------------------------+   <=20% fee   |            [Permissionless
+  | Irreversible Supply Contraction (-S_circ)    |-> gasTankWei  |             Keepers &
+  | => Strict P_floor Accretion (+Delta P_floor) |               |             Flash Solvers]
+  +----------------------+-----------------------+               |
+                         | try/catch onCreditBankEvent(3/4)      |
+                         v                                       |
+               [YulActorCriticBrain] <---- [DualPQHookeVerifier] |
+               (Slots 0..31 + Replay)       |   ^                |
+                                            |   | verifyExternalMLDSA (view)
+                                            +---+----------------+
 ```
 
-### 3.2 State Vector, Reserved-Outflow Accounting, and Tax Split
+### 3.3 Dual-Balance-Sheet Conservation, Reserved-Outflow Accounting, and Tax Split
 
 Let the global protocol state at discrete transition index $k \ge 0$ be:
 
-$$\mathcal{S}_k = \Big(B_{\text{pending}},\; B_{\text{auction}}^{\text{free}},\; B_{\text{auction}}^{\text{locked}},\; B_{\text{gatling}},\; B_{\text{free}},\; B_{\text{gas}},\; D,\; S_{\text{dead}},\; C_{\text{total}},\; \mathcal{I},\; h_t,\; \tilde{x}_t,\; \Theta_t,\; \Theta^{\text{anchor}},\; \mathcal{A}^{\text{CGDA}}_t,\; T_e\Big).$$
+$$\mathcal{S}_k = \Big(B_{\text{pending}},\; B_{\text{auction}}^{\text{free}},\; B_{\text{auction}}^{\text{locked}},\; B_{\text{gatling}},\; B_{\text{gas}},\; B_{\text{free}},\; D,\; S_{\text{dead}},\; C_{\text{total}},\; \mathcal{I},\; E_t,\; P_{\text{obs}},\; b_{\text{obs}},\; h_t,\; \tilde{x}_t,\; \Theta_t,\; \Theta^{\text{anchor}},\; \mathcal{A}^{\text{CGDA}}_t,\; T_e\Big).$$
 
-Total accounted native BNB liabilities equal:
-
-$$B_{\text{accounted}} \;\triangleq\; B_{\text{pending}} + B_{\text{auction}}^{\text{free}} + B_{\text{auction}}^{\text{locked}} + B_{\text{gatling}} + B_{\text{free}} + B_{\text{gas}}.$$
-
-Under Checks-Effects-Interactions (CEI), functions such as `fillBurnAuction`, `borrowBNB`, and `defaultAndBurn` decrement internal liabilities (`activeAuction.bnbPayout` or `floorReserveBNB`) before issuing the external native BNB transfer `.call{value: outflowWei}("")`. If a tax synchronization ran before the external transfer and computed `forcedExtra = address(this).balance - totalAccountedWei()` naively, the pending `outflowWei` still sitting in `address(this).balance` would be misclassified as newly arrived tax and double-counted. To prevent this, every sync calls `_syncTaxWithReservedOutflow(uint256 pendingOutflowWei)`:
+Accounting liabilities split cleanly across the two BNB-holding contracts:
 
 $$\begin{aligned}
-B_{\text{avail}} &= \max\!\left(0,\; \texttt{address(this).balance} - \texttt{pendingOutflowWei}\right), \\
-\Delta B_{\text{forced}} &= \max\!\left(0,\; B_{\text{avail}} - B_{\text{accounted}}\right), \\
+B_{\text{accounted}}^{\text{vault}} &\triangleq B_{\text{pending}} + B_{\text{auction}}^{\text{free}} + B_{\text{auction}}^{\text{locked}} + B_{\text{gatling}} + B_{\text{gas}} \;\le\; \texttt{address(vault).balance}, \\
+B_{\text{accounted}}^{\text{bank}} &\triangleq B_{\text{free}} = \texttt{floorReserveBNB} \;\le\; \texttt{address(creditBank).balance}.
+\end{aligned}$$
+
+Under Checks-Effects-Interactions (CEI), `fillBurnAuction` and `flashFillBurnAuction` clear `activeAuction.bnbPayout` before transferring `bnbPaid` externally. To avoid counting an in-flight `pendingOutflowWei` still sitting in `address(vault).balance` as forced tax inflow, `_syncTaxWithReservedOutflow(uint256 pendingOutflowWei)` (`NeuroQuantumFlapVaultV3.sol:911`) computes:
+
+$$\begin{aligned}
+B_{\text{avail}} &= \max\left(0,\; \texttt{address(vault).balance} - \texttt{pendingOutflowWei}\right), \\
+\Delta B_{\text{forced}} &= \max\left(0,\; B_{\text{avail}} - B_{\text{accounted}}^{\text{vault}}\right), \\
 \Delta B_{\text{tax}} &= B_{\text{pending}} + \Delta B_{\text{forced}}.
 \end{aligned}$$
 
-This preserves $\texttt{address(this).balance} - \texttt{pendingOutflowWei} \ge B_{\text{accounted}}$ at every intermediate CEI step and exact wei conservation once the transfer completes.
-
-When $\Delta B_{\text{tax}} > 0$ is synchronized under active policy $\beta_{\text{burn}} = \texttt{burnSplitBps}/10{,}000 \in [0.50, 0.75]$, inflows split deterministically across the four chambers:
+When $\Delta B_{\text{tax}} > 0$ is synced under policy $\beta_{\text{burn}} = \texttt{burnSplitBps}/10{,}000 \in [0.50, 0.75]$, inflows route across the four chambers and two balance sheets:
 
 $$\begin{aligned}
-\Delta B_{\text{gas}} &= \min\!\left(\left\lfloor \frac{500}{10{,}000} \Delta B_{\text{tax}} \right\rfloor,\; \max\!\left(0,\; B_{\text{gas}}^{\max} - B_{\text{gas}}\right)\right), \qquad (B_{\text{gas}}^{\max} = 0.05\text{ BNB}), \\
+\Delta B_{\text{gas}} &= \min\left(\left\lfloor \frac{500}{10{,}000} \Delta B_{\text{tax}} \right\rfloor,\; \max\left(0,\; B_{\text{gas}}^{\max} - B_{\text{gas}}\right)\right), \qquad (B_{\text{gas}}^{\max} = 0.05\text{ BNB}), \\
 \Delta B_{\text{burn}} &= \left\lfloor \frac{\texttt{burnSplitBps}}{10{,}000} \Delta B_{\text{tax}} \right\rfloor, \\
-\Delta B_{\text{auction}} &= \left\lfloor \frac{4000}{10{,}000} \Delta B_{\text{burn}} \right\rfloor \quad (40\%\text{ to Chamber 1 CGDA}), \\
-\Delta B_{\text{gatling}} &= \Delta B_{\text{burn}} - \Delta B_{\text{auction}} \quad (60\%\text{ to Chamber 2 buyback}), \\
-\Delta B_{\text{free}} &= \Delta B_{\text{tax}} - \Delta B_{\text{gas}} - \Delta B_{\text{burn}} \;\ge\; 0.20\, \Delta B_{\text{tax}} \;>\; 0 \quad (20\%\text{–}45\%\text{ plus gas overflow to Chamber 3}).
+\Delta B_{\text{auction}} &= \left\lfloor \frac{4000}{10{,}000} \Delta B_{\text{burn}} \right\rfloor \quad (40\%\text{ to Chamber 1 CGDA on vault}), \\
+\Delta B_{\text{gatling}} &= \Delta B_{\text{burn}} - \Delta B_{\text{auction}} \quad (60\%\text{ to Chamber 2 buyback on vault}), \\
+\Delta B_{\text{free}} &= \Delta B_{\text{tax}} - \Delta B_{\text{gas}} - \Delta B_{\text{burn}} \;\ge\; 0.20\, \Delta B_{\text{tax}} \;>\; 0 \quad (\text{forwarded via } \texttt{creditBank.depositFloorReserve()}).
 \end{aligned}$$
 
-Because `burnSplitBps <= 7500` and `GAS_TANK_TAX_BPS = 500`, at least $20\%$ of every synced tax wei (and $25\%\text{–}50\%$ once `gasTankWei` is at its cap) enters `floorReserveBNB` permanently.
+Cross-contract accounting conservation holds across all four Vault-CreditBank interfaces:
+1. **Vault to CreditBank (`depositFloorReserve`, `SynapseFloorCreditBank.sol:187`):** Forwards $\Delta B_{\text{free}} \ge 0.20\,\Delta B_{\text{tax}}$ on tax sync and any `depositGasTank` overflow above `0.05 BNB`, increasing `address(creditBank).balance` and `floorReserveBNB` by the exact same wei amount.
+2. **Vault to CreditBank (`ratchetObservedBurnTax`, `L192`, `onlyVault`):** Monotonically raises `creditBank.observedBurnTaxBps` whenever vault burns detect a higher effective burn tax.
+3. **CreditBank to Vault (`gasTankRoom` / `depositGasTank`, `NeuroQuantumFlapVaultV3.sol:407-428`):** Routes up to $20\%$ of the $0.5\%$ origination fee into `gasTankWei` up to `MAX_GAS_TANK_WEI`; any overflow routes directly back to `creditBank.depositFloorReserve()`.
+4. **CreditBank to Vault (`onCreditBankEvent`, `L430-L443`, `onlyCreditBank`):** Feeds floor-accretion rewards (`sourceEngine = 3` on debt borrowing with principal `>= MIN_BRAIN_SIGNAL_PRINCIPAL_WEI = 0.005 BNB`; `sourceEngine = 4` on `defaultAndBurn`) and realized `floorDeltaBps` into `YulActorCriticBrain.evolveAndInferWithFloor`, and opens a waiting CGDA lot after a default if no auction is active and `auctionFreeWei >= MIN_AUCTION_LOT_WEI`. Both `_openDebtLoan` (`SynapseFloorCreditBank.sol:400`) and `defaultAndBurn` (`L531`) wrap `onCreditBankEvent` in `try/catch` so non-critical companion signaling can never block loan origination or permissionless default settlement.
 
-Four feedback paths connect the chambers to the neural controller. In **Coupling A**, `pulseNeuralBurn` syncs tax, advances the block-gated EMA oracle, reads `surgeAggressionBps` and `antiMevMaxSlippageBps` to run $1\text{–}4$ recursive Portal or PancakeSwap V2 buy-and-burn rounds (immediately compounding intra-tx tax rebates), and feeds the realized burn reward into one post-swap TD(0) update. In **Coupling B**, `fillBurnAuction` destroys $Q(b)$ tokens, raises $P_{\text{floor}}$, records `fillLatencyBlocks` into feature `x[7]` (adapting the next lot's opening multiplier $\mu_0 \in \{1.15\times, 1.30\times, 1.45\times\}$), updates the controller, and opens the next lot if reserves allow. In **Coupling C**, `borrowBNB` splits its $0.5\%$ origination fee $80\%+$ to `floorReserveBNB` and up to $20\%$ to `gasTankWei`, while `defaultAndBurn` burns $100\%$ of collateral, retains at least $90\%$ of the default surplus in `floorReserveBNB`, feeds positive $\Delta P_{\text{floor}}$ reward to the Critic, and opens a waiting auction. In **Coupling D**, whenever `surgeAggressionBps > 15000` (dump defense mode), `requiredAuctionTokens()` raises the CGDA minimum token floor by up to $+20\%$ (`+2000 bps`) to limit panic-bottom auction extraction.
+Setup binding is strictly one-time: `bootstrapper` invokes `brain.bindVault(vault)` (`YulActorCriticBrain.sol:153`), `creditBank.bindVaultAndToken(vault, token)` (`SynapseFloorCreditBank.sol:164`), and `vault.bindToken(token)` (`NeuroQuantumFlapVaultV3.sol:379`) once each, after which `bootstrapper` holds zero permissions across all five contracts.
+
+### 3.4 Two-Stage Cross-Block Geometric EMA Oracle and Stage-2 Maintenance
+
+In `_updatePriceOracle(uint256 spot)` (`NeuroQuantumFlapVaultV3.sol:969`, delegating pure arithmetic to `SynapseUISchema.computeOracleStep` at `contracts/lib/SynapseSchemaLib.sol:404`, `_stepEmaWithObs` at `L435`, and `_geometricCatchup` at `L469`), price updates are gated to at most once per block (`block.number > lastOracleBlock`). On each new block, the oracle first computes the conservative single-step EMA:
+
+$$P_{\text{clamp}} = \mathrm{clip}_{[0.80\, E_t,\; 1.20\, E_t]}(P_{\text{spot}}), \qquad E^{\text{base}}_{t+1} = \left\lfloor \frac{3 E_t + P_{\text{clamp}}}{4} \right\rfloor \qquad \left(\left|\frac{E^{\text{base}}_{t+1} - E_t}{E_t}\right| \le 5\%\right).$$
+
+To close oracle lag during genuine sustained repricings without creating a single-block or multi-block flash-loan bypass, V3 maintains a bounded cross-block confirmation window `(emaObsSpotWei, emaObsBlock)` parameterized by `MIN_CONFIRM_BLOCKS = 6`, `MAX_OBS_AGE_BLOCKS = 32`, and `MAX_STAGE2_STEPS = 4` whenever $|P_{\text{spot}} - E_t| \ge 0.10\, E_t$:
+
+1. **Stage 1 (Observation Stamp and Staleness Reset):** Let $\mathrm{up} \triangleq (P_{\text{spot}} > E_t)$, $\mathrm{fresh} \triangleq (b_{\text{obs}} > 0) \wedge (\texttt{block.number} \le b_{\text{obs}} + 32)$, and $\mathrm{sameDir} \triangleq \mathrm{fresh} \wedge ((\mathrm{up} \wedge P_{\text{obs}} > E_t) \vee (\neg\mathrm{up} \wedge P_{\text{obs}} < E_t))$. If $\neg\mathrm{sameDir}$ (including when a prior observation has aged past `MAX_OBS_AGE_BLOCKS = 32` blocks), the oracle stamps $P_{\text{obs}} \leftarrow P_{\text{spot}}$ and $b_{\text{obs}} \leftarrow \texttt{block.number}$, keeping $E_{t+1} = E^{\text{base}}_{t+1}$ (at most a $\pm 5\%$ shift).
+2. **Stage 2 (Cross-Block Geometric Catch-Up and Mandatory Anchor Clear):** If $\mathrm{sameDir}$ and $\texttt{block.number} \ge b_{\text{obs}} + 6$, the oracle forms the conservative two-block anchor:
+   $$P_{\text{confirmed}} = \begin{cases} \min\left(P_{\text{spot}},\; P_{\text{obs}}\right), & \text{if } P_{\text{spot}} > E_t, \\ \max\left(P_{\text{spot}},\; P_{\text{obs}}\right), & \text{if } P_{\text{spot}} < E_t, \end{cases}$$
+   applies at most `MAX_STAGE2_STEPS = 4` geometric $5\%$ compounding steps toward $P_{\text{confirmed}}$ (`* 10500 / 10000` upward, `* 9500 / 10000` downward, halting immediately upon reaching $P_{\text{confirmed}}$), **clears both `emaObsSpotWei = 0` and `emaObsBlock = 0`**, and returns `stage2Confirmed = true`. Clearing the observation anchor after Stage 2 prevents an attacker from chaining consecutive Stage 2 jumps without paying for a new 6-block confirmation window.
+3. **Noise Reset and Pre-Tx `prevEma` Lock:** Whenever $|P_{\text{spot}} - E_t| < 0.10\, E_t$, both $b_{\text{obs}}$ and $P_{\text{obs}}$ clear to `0`. Additionally, `pulseNeuralBurn` (`NeuroQuantumFlapVaultV3.sol:623`), `openBurnAuction` (`L738`), and `recycleStaleAuction` (`L763`) all snapshot `prevEma = emaPriceWei` prior to calling `_updatePriceOracle(spot)` and compute same-transaction slippage floors and opening auction parameters from `prevEma`, preventing a same-tx oracle update from relaxing execution bounds.
+
+**Proposition 3.1 (Single-Block Flash-Loan Immunity, Stale-Anchor Expiry, and Multi-Block Trend Convergence).** *Under `_updatePriceOracle` (`NeuroQuantumFlapVaultV3.sol:969`, `SynapseSchemaLib.sol:404-486`):*
+1. *(Single-Block and Sub-6-Block Manipulation Bound):* *For any distortion $P_{\text{spot}} \in (0, \infty)$ injected by $\mathcal{A}_1$ in block $b$ without a fresh same-direction observation stamped in $[b - 32,\; b - 6]$, the EMA moves by at most $\pm 5\%$ ($0.95\, E_t \le E_{t+1} \le 1.05\, E_t$). Even if an honest earlier observation $P_{\text{obs}}$ exists in $[b - 32,\; b - 6]$, an upward spike $P_{\text{spot}} \gg P_{\text{obs}}$ cannot pull $P_{\text{confirmed}} = \min(P_{\text{spot}}, P_{\text{obs}})$ above $P_{\text{obs}}$ (and symmetrically for downward spikes via $\max(P_{\text{spot}}, P_{\text{obs}})$). Observations older than `32` blocks expire automatically, and clearing `(emaObsSpotWei, emaObsBlock)` immediately after Stage 2 blocks chained jumps.*
+2. *(Bounded Geometric Catch-Up Speed):* *Under a sustained spot shift, each 6-block Stage 2 confirmation advances $E_t$ by at most $1.05^4 \approx 1.215506\times$ upward (`+21.55%`) or $0.95^4 \approx 0.814506\times$ downward (`-18.55%`). A sustained `+54%` move converges exactly (`0 bps` residual) in `2` Stage 2 confirmation rounds (`4` total transactions over `14` blocks, versus `15` transactions to reach `1%` tolerance under single-stage $\pm 5\%$ clamping).*
+
+*Proof.* (1) At most one update executes per block (`block.number <= lastOracleBlock` returns early). Stage 2 requires `obsBlk > 0`, `block.number <= obsBlk + 32`, `block.number >= obsBlk + 6`, and same direction; otherwise only the baseline $\pm 5\%$ step runs. When Stage 2 fires, upward monotonicity of $\min(P_{\text{spot}}, P_{\text{obs}}) \le P_{\text{obs}}$ and downward monotonicity of $\max(P_{\text{spot}}, P_{\text{obs}}) \ge P_{\text{obs}}$ prevent block-$b$ manipulation from exceeding the earlier block's price, and resetting `nextObsSpot = 0; nextObsBlk = 0` enforces a fresh 6-block delay before another Stage 2 step. (2) Four integer iterations of `* 10500 / 10000` (resp. `* 9500 / 10000`) yield factors $1.05^4 = 1.21550625$ and $0.95^4 = 0.81450625$, halting early at $P_{\text{confirmed}}$. Combining Stage 1's $1.05\times$ step and Stage 2's $1.215506\times$ step yields $1.276\times$ per round ($1.276^2 = 1.629 > 1.54$), closing a `+54%` move cleanly in two confirmation rounds. $\square$
+
+To sustain oracle liveness without creating a self-poking profit vector, `pokeOracle()` (`NeuroQuantumFlapVaultV3.sol:455-482`) reimburses permissionless callers strictly from Chamber 4 (`gasTankWei`) at **`100%` of bounded actual gas** (`pctMult = 100`, `_reimburseFromGasTankOnly(gasStart, 45_000, MAX_POKE_REIMBURSE_WEI, 100)`, `L1086`), capped at `MAX_POKE_REIMBURSE_WEI = 0.0005 BNB`, only when all five gates hold: (i) $|P_{\text{spot}} - E_{\text{before}}| \ge 0.15\, E_{\text{before}}$, (ii) `block.number > lastOracleBlock`, (iii) `lastPaidPokeBlock == 0 || block.number >= lastPaidPokeBlock + 20` (`POKE_PAID_COOLDOWN_BLOCKS = 20`), (iv) `gasTankWei > 0`, and (v) `stage2Confirmed == true` with `newEmaPriceWei` strictly different from `emaBefore`.
+
+### 3.5 Dual-Venue Graduation Routing: Flap Curve, PancakeSwap V2, and PancakeSwap V3
+
+`NeuroQuantumFlapVaultV3` models execution venues via `enum DexVenue { FLAP_CURVE, PANCAKE_V2, PANCAKE_V3 }` (`L81-L85`) and delegates read-only venue discovery and pricing to `SynapseUISchema.resolveVenueAndPrice` (`contracts/lib/SynapseSchemaLib.sol:232-287`):
+
+1. **Pre-Graduation (`status` not equal to `TokenStatus.DEX`):** Routes exclusively to `FLAP_CURVE` using Flap Portal (`0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0`) `getTokenV8` / `getTokenV5` prices and `swapExactInput`. Dust PancakeSwap pairs deployed prior to graduation are ignored.
+2. **PancakeSwap V2 Graduation (`PANCAKE_V2`):** When Flap Portal reports `status == TokenStatus.DEX` and PancakeSwap V2 Factory (`0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73`) returns a non-empty pair matching `portalPool` (or `portalPool == 0x0000000000000000000000000000000000000000`), the vault latches `graduatedVenue = PANCAKE_V2` and routes via PancakeSwap V2 Router (`0x10ED43C718714eb63d5aA57B78B54704E256024E`). Non-Flap fallback requires `resWbnb >= MIN_FALLBACK_DEX_WBNB = 0.1 BNB`.
+3. **PancakeSwap V3 Graduation (`PANCAKE_V3`):** When `status == TokenStatus.DEX` and `portalPool` is a deployed V3 pool contract, `_readPancakeV3Pool` (`SynapseSchemaLib.sol:357-402`) executes four return-bomb-safe Yul checks before accepting the pool:
+   - Exact `(token0, token1)` match with `(token, WBNB)` or `(WBNB, token)` and non-zero `fee()` (`_readV3MatchAndFee`, `L329`).
+   - Canonical factory check against PancakeSwap V3 Factory (`0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865`): `v3Factory.getPool(tok, wbnb, feeTier) == pool` (`0x1698ee82`), rejecting spoofed pool contracts.
+   - Non-zero active liquidity check during unlatched graduation detection (`requireLiquidity == true`): `pool.liquidity() > 0` (`0x1a686502`).
+   - Canonical V3 tick-range guard on `slot0()` (`0x3850c7bd`): `MIN_SQRT_RATIO <= sqrtPriceX96 <= MAX_SQRT_RATIO` (`4295128739` to `1461446703485210103287273052203988822378723970342`), rejecting out-of-range `sqrtPriceX96` values before calling `SynapseMathLib.priceFromSqrtPriceX96`.
+   Upon first pulse, `_syncAndDetectVenue` (`NeuroQuantumFlapVaultV3.sol:1163`) latches `graduatedLatched = true`, `graduatedVenue = PANCAKE_V3`, `graduatedV3Pool = v3Pool`, and `graduatedV3Fee = v3Fee`.
+
+During `PANCAKE_V3` buybacks (`_swapOnPancakeV3`, `NeuroQuantumFlapVaultV3.sol:1240-1292`), the vault snapshots `wbnbBefore`, wraps `bnbIn` via `WBNB.deposit()` (`0xd0e30db0`), approves PancakeSwap V3 SmartRouter (`0x13f4EA83D0bd40E75C8222255bc855a974568Dd4`), executes `exactInputSingle` (`0x04e45aaf`) with `(tokenIn = WBNB, tokenOut = token, fee = graduatedV3Fee, recipient = address(this), amountIn = bnbIn, amountOutMinimum = 1, sqrtPriceLimitX96 = 0)`, **clears router WBNB allowance back to `0`**, and if any residual WBNB remains (`wbnbAfter > wbnbBefore`), unwraps it via `WBNB.withdraw(residual)` (`0x2e1a7d4d`), restores `pendingTaxWei`, credits the refunded BNB directly back into `gatlingReserveWei`, and records exact `actualSpent`. Aggregate slippage enforcement checks output against `refPrice = min(prevEma, preSpot)` incorporating the V3 fee tier `(graduatedV3Fee + 99) / 100` bps alongside `_observedBuyTaxBps` and `antiMevMaxSlippageBps`, then burns 100% of acquired tokens via `_burnTokens`.
+
+**Proposition 3.2 (Overflow-Free 256-Bit Fixed-Point V3 Price Conversion).** *For every `uint160` value $s = \texttt{sqrtPriceX96} \in [0, 2^{160} - 1]$ (and in particular every valid V3 pool value $s \in [\texttt{MIN\_SQRT\_RATIO}, \texttt{MAX\_SQRT\_RATIO}]$) and token ordering flag $\texttt{tokenIsToken0} \in \{\text{false}, \text{true}\}$, `SynapseMathLib.priceFromSqrtPriceX96(s, tokenIsToken0)` (`contracts/lib/SynapseMathLib.sol:68-96`) executes without 256-bit arithmetic overflow and computes the WBNB-per-token spot price scaled by $\mathrm{WAD} = 10^{18}$:*
+- *If `tokenIsToken0 == true` (`token0 = token`, `token1 = WBNB`):*
+  - *For $1 \le s \le 2^{128} - 1$, $s^2 < 2^{256}$ fits in one word; the 512-bit product $(p_1, p_0) = s^2 \cdot 10^{18}$ is formed via exact Chinese Remainder `mulmod` (`mm = mulmod(sq, 1e18, 2^256 - 1)`, $p_1 = \mathrm{mm} - p_0 - \mathbf{1}_{\mathrm{mm} < p_0}$), yielding exact $\lfloor s^2 \cdot 10^{18} / 2^{192} \rfloor = (p_1 \ll 64) \mid (p_0 \gg 192)$.*
+  - *For $2^{128} \le s \le 2^{160} - 1$, the 512-bit square $(p_1, p_0) = s^2$ is shifted right by $128$ bits to $\mathrm{hi} = (p_1 \ll 128) \mid (p_0 \gg 128) = \lfloor s^2 / 2^{128} \rfloor < 2^{192}$. Since $\mathrm{hi} \cdot 10^{18} < 2^{192} \cdot 2^{60} = 2^{252} < 2^{256}$, `shr(64, mul(hi, 1e18))` never overflows and matches $\lfloor s^2 \cdot 10^{18} / 2^{192} \rfloor$ within $1$ wei.*
+- *If `tokenIsToken0 == false` (`token0 = WBNB`, `token1 = token`):* *The constant $Q_{192} \cdot 10^{18} = 2^{192} \cdot 10^{18} < 2^{252} < 2^{256}$. For $s > 2^{128} - 1$, $s^2 \ge 2^{256} > 2^{192} \cdot 10^{18}$, so the exact integer quotient $\lfloor 2^{192} \cdot 10^{18} / s^2 \rfloor$ is identically `0` (returned directly); for $1 \le s \le 2^{128} - 1$, `s * s` fits in 256 bits and `Q192_WAD / (s * s)` is exact.* $\square$
 
 ---
 
-## 4. In-EVM Bit-Packed `INT16` Yul Actor-Critic Engine
+## 4. In-EVM Bit-Packed `INT16` Yul Actor-Critic Engine, Regime Telemetry, and Experience Replay
 
-`YulActorCriticBrain` (`contracts/YulActorCriticBrain.sol`) runs neural forward passes and bounded online TD(0) updates directly inside the EVM using inline Yul (`assembly`) and signed Q12 fixed-point arithmetic ($Q_{12} = 4096$).
+`YulActorCriticBrain` (`contracts/YulActorCriticBrain.sol`) executes neural forward passes, bounded online TD(0) updates, 5-regime classification, and circular experience replay logging inside the EVM using inline Yul and signed Q12 fixed-point arithmetic ($Q_{12} = 4096$).
 
 ### 4.1 Eight-Dimensional Market Tensor and Dual-Path Input Filter
 
-On each vault cycle, `NeuroQuantumFlapVaultV2._buildMarketTensor` builds an 8-element `int16` observation vector $x_t \in [-4096, 4096]^8$:
+On each vault cycle, `NeuroQuantumFlapVaultV3._buildMarketTensor` (`NeuroQuantumFlapVaultV3.sol:990`, delegating to `SynapseUISchema.computeMarketTensor` at `SynapseSchemaLib.sol:488`) constructs an 8-element `int16` observation vector $x_t \in [-4096, 4096]^8$:
 
-| Index | Observable | On-Chain Computation (`NeuroQuantumFlapVaultV2.sol`) | Function in Policy |
+| Index | Observable | On-Chain Computation (`SynapseSchemaLib.sol:488`) | Function in Policy |
 | :--- | :--- | :--- | :--- |
 | $x_{t,0}$ | `spotVsTwapDev` | `signedRelDevQ12(spot, emaPriceWei)` | Detects spot rallies versus drawdowns |
 | $x_{t,1}$ | `realizedVol` | EWMA absolute deviation `_ewmaVolQ12` ($3/4\text{ old} + 1/4\text{ new}$) | Measures short-horizon volatility |
 | $x_{t,2}$ | `sellShock` | Asymmetric downside shock accumulator `_sellShockEmaQ12` | Triggers up to $3\times$ buyback escalation |
 | $x_{t,3}$ | `treasuryPressure` | $\min(4096,\; (B_{\text{gatling}} + B_{\text{auction}}^{\text{free}}) \cdot 4096 / 0.25\text{ BNB})$ | Tracks accumulated chamber reserves |
-| $x_{t,4}$ | `burnProgress` | $\min(4096,\; S_{\text{dead}} \cdot 4096 / S_{\text{total}})$ | Tracks cumulative supply contraction |
+| $x_{t,4}$ | `burnProgress` | $\min(4096,\; (S_{\text{init}} - S_{\text{circ}}) \cdot 4096 / S_{\text{init}})$ | Tracks cumulative supply contraction |
 | $x_{t,5}$ | `floorRatio` | $\min(4096,\; P_{\text{floor}} \cdot 4096 / P_{\text{spot}})$ | Measures spot proximity to vault floor |
 | $x_{t,6}$ | `priceAccel` | `signedRelDevQ12(spot, _prevSpotPriceWei)` | Measures block-to-block acceleration |
-| $x_{t,7}$ | `auctionFillLatency` | $\mathrm{clip}_{[-4096, 4096]}\!\big((\texttt{lastAuctionFillBlocks} - 15) \cdot 160\big)$ | Measures searcher fill speed |
+| $x_{t,7}$ | `auctionFillLatency` | $\mathrm{clip}_{[-4096, 4096]}\big((\texttt{lastAuctionFillBlocks} - 15) \cdot 160\big)$ | Measures searcher fill speed |
 
-On both the evolving path (`block.number >= lastBlk + MIN_EVOLVE_BLOCKS`) and the cooldown fast path (`block.number < lastBlk + MIN_EVOLVE_BLOCKS`), raw inputs $x_t$ pass through an identical step-clamped EMA filter relative to persisted `_xEma` (writing back to storage only on the evolving path and executing read-only on the cooldown path):
+On both the evolving path (`block.number >= lastBlk + MIN_EVOLVE_BLOCKS`) and the cooldown fast path (`block.number < lastBlk + MIN_EVOLVE_BLOCKS`), raw inputs $x_t$ pass through `_computeSmoothedFeaturesPure` (`YulActorCriticBrain.sol:750`) relative to persisted `_xEma` (writing back to storage only on the evolving path and running read-only on the cooldown path):
 
 $$\begin{aligned}
 \hat{x}_{t,i} &= \mathrm{clip}_{[-4096, 4096]}(x_{t,i}), \\
-x^{\text{step}}_{t,i} &= \tilde{x}_{t-1,i} + \mathrm{clip}_{[-1024, 1024]}\!\left(\hat{x}_{t,i} - \tilde{x}_{t-1,i}\right), \\
-\tilde{x}_{t,i} &= \mathrm{sdiv}\!\left(\tilde{x}_{t-1,i} + x^{\text{step}}_{t,i},\; 2\right).
+x^{\text{step}}_{t,i} &= \tilde{x}_{t-1,i} + \mathrm{clip}_{[-1024, 1024]}\left(\hat{x}_{t,i} - \tilde{x}_{t-1,i}\right), \\
+\tilde{x}_{t,i} &= \mathrm{sdiv}\left(\tilde{x}_{t-1,i} + x^{\text{step}}_{t,i},\; 2\right).
 \end{aligned}$$
 
-Filtering the cooldown path prevents single-block policy spoofing: even when weight updates are skipped, an intra-block flash loan cannot displace any smoothed input coordinate by more than $|\tilde{x}_{t,i} - \tilde{x}_{t-1,i}| \le 512$ ($0.125$ in Q12).
+Filtering both paths bounds intra-block flash-loan input displacement to $|\tilde{x}_{t,i} - \tilde{x}_{t-1,i}| \le 512$ ($0.125$ in Q12) even when weight updates are skipped.
 
-### 4.2 Recurrent Network and Hard Output Bounds
+### 4.2 Recurrent Network and Fixed Output Bounds
 
 For each hidden unit $j \in \{0, \dots, 15\}$, Layer 1 computes an affine projection with LeakyReLU ($\kappa = 1/4$) followed by a GRU-lite exponential state update ($\alpha_h = 3/4$), preserving $h_{t-1}$ in memory for time-aligned TD(0) before writing $h_t$:
 
 $$\begin{aligned}
-z_{t,j} &= b_{1,j} + \mathrm{sdiv}\!\left(\sum_{i=0}^{7} W_{1,i,j}\, \tilde{x}_{t,i},\; 4096\right), \qquad \phi(z_{t,j}) = \begin{cases} z_{t,j}, & z_{t,j} \ge 0, \\ \mathrm{sdiv}(z_{t,j}, 4), & z_{t,j} < 0, \end{cases} \\
-h_{t,j} &= \mathrm{clip}_{[-16384, 16384]}\!\left(\mathrm{sdiv}\!\left(3\,\phi(z_{t,j}) + h_{t-1,j},\; 4\right)\right).
+z_{t,j} &= b_{1,j} + \mathrm{sdiv}\left(\sum_{i=0}^{7} W_{1,i,j}\, \tilde{x}_{t,i},\; 4096\right), \qquad \phi(z_{t,j}) = \begin{cases} z_{t,j}, & z_{t,j} \ge 0, \\ \mathrm{sdiv}(z_{t,j}, 4), & z_{t,j} < 0, \end{cases} \\
+h_{t,j} &= \mathrm{clip}_{[-16384, 16384]}\left(\mathrm{sdiv}\left(3\,\phi(z_{t,j}) + h_{t-1,j},\; 4\right)\right).
 \end{aligned}$$
 
 Layer 2 evaluates five linear heads $k \in \{0, \dots, 4\}$:
 
-$$y_{t,k} = b_{2,k} + \mathrm{sdiv}\!\left(\sum_{j=0}^{15} W_{2,k,j}\, h_{t,j},\; 4096\right).$$
+$$y_{t,k} = b_{2,k} + \mathrm{sdiv}\left(\sum_{j=0}^{15} W_{2,k,j}\, h_{t,j},\; 4096\right).$$
 
-Heads $k \in \{0, 1, 2, 3\}$ pass through an immutable hard-bound projection $\Pi_{\mathcal{C}}$, clamping each logit to $[-4096, 4096]$ before mapping affinely onto its allowed range:
+Heads $k \in \{0, 1, 2, 3\}$ pass through immutable hard-bound projection $\Pi_{\mathcal{C}}$, clamping each logit to $[-4096, 4096]$ before affine scaling:
 
 | Head ($k$) | Policy Parameter | Allowed Interval $[\underline{c}_k, \overline{c}_k]$ | Integer Projection |
 | :--- | :--- | :--- | :--- |
-| $k = 0$ | `burnSplitBps` | $[5000, 7500]$ ($50.0\%\text{–}75.0\%$) | $5000 + \lfloor (y_0^{\text{clamped}} + 4096) \cdot 2500 / 8192 \rfloor$ |
-| $k = 1$ | `auctionDecayLambdaBps` | $[15, 200]$ ($0.15\%\text{–}2.00\%$/block) | $15 + \lfloor (y_1^{\text{clamped}} + 4096) \cdot 185 / 8192 \rfloor$ |
-| $k = 2$ | `surgeAggressionBps` | $[10000, 30000]$ ($1.0\times\text{–}3.0\times$) | $10000 + \lfloor (y_2^{\text{clamped}} + 4096) \cdot 20000 / 8192 \rfloor$ |
-| $k = 3$ | `antiMevMaxSlippageBps` | $[100, 1200]$ ($1.0\%\text{–}12.0\%$) | $100 + \lfloor (y_3^{\text{clamped}} + 4096) \cdot 1100 / 8192 \rfloor$ |
+| $k = 0$ | `burnSplitBps` | $[5000, 7500]$ ($50.0\%$ to $75.0\%$) | $5000 + \lfloor (y_0^{\text{clamped}} + 4096) \cdot 2500 / 8192 \rfloor$ |
+| $k = 1$ | `auctionDecayLambdaBps` | $[15, 200]$ ($0.15\%$ to $2.00\%$/block) | $15 + \lfloor (y_1^{\text{clamped}} + 4096) \cdot 185 / 8192 \rfloor$ |
+| $k = 2$ | `surgeAggressionBps` | $[10000, 30000]$ ($1.0\times$ to $3.0\times$) | $10000 + \lfloor (y_2^{\text{clamped}} + 4096) \cdot 20000 / 8192 \rfloor$ |
+| $k = 3$ | `antiMevMaxSlippageBps` | $[100, 1200]$ ($1.0\%$ to $12.0\%$) | $100 + \lfloor (y_3^{\text{clamped}} + 4096) \cdot 1100 / 8192 \rfloor$ |
 
 Head $k = 4$ produces the Critic estimate $V(s_t) = \mathrm{clip}_{[-16384, 16384]}(y_{t,4})$.
 
-### 4.3 Bit-Packed `INT16` Storage Layout and Overflow Analysis
+### 4.3 Bit-Packed `INT16` Storage Layout, Regime Telemetry, and 8-Epoch Replay Ring
 
-Under EIP-2929, state reads and writes dominate gas cost. `YulActorCriticBrain` packs 16 signed two's-complement `int16` lanes into each 256-bit slot (lane $j$ in bits $[16j, 16j+15]$), placing all 229 live parameters in 15 storage slots (`slots 0..14`), recurrent and EMA state in 2 slots (`slots 15..16`), and the PQ-approved Actor anchor manifold in slots `17..22` (written only at deployment and during `evolveDeepWeightsPQ`):
+Under EIP-2929, state reads and writes dominate gas cost. `YulActorCriticBrain` preserves its exact 23-slot core neural layout in slots `0..22` (packing 16 signed two's-complement `int16` lanes per 256-bit slot and addressing all Yul reads/writes via symbolic `.slot`), and appends V3 observability metadata and an 8-epoch circular experience replay ring in slots `23..31`:
 
 ```text
-EVM Storage Layout of YulActorCriticBrain (16 x int16 per 256-bit slot)
+EVM Storage Layout of YulActorCriticBrain (Slots 0..31)
 ---------------------------------------------------------------------------------------------
 Slot  0.. 7 : _w1[0..7]       | 8 slots x 16 int16 = 128 weights (W1[i][0..15])
 Slot      8 : _b1             | 1 slot  x 16 int16 =  16 hidden biases (b1[0..15])
@@ -289,11 +361,43 @@ Slot     14 : _b2             | bits[  0.. 79]: 5 int16 output biases b2[0..4]
                               | bits[144..191]: uint48 epoch         (monotonic RL epoch)
 Slot     15 : _hPrev          | 1 slot  x 16 int16 =  16 recurrent hidden states h_{t-1}
 Slot     16 : _xEma           | bits[  0..127]: 8 int16 EMA features | bit[128]: initialized
-Slot 17..21 : _w2Anchor[0..4] | 5 slots x 16 int16 =  PQ-approved anchor weights
-Slot     22 : _b2Anchor       | lower 80 bits      =  PQ-approved anchor biases
+Slot 17..21 : _w2Anchor[0..4] | 5 slots x 16 int16 =  Dual-PQ anchor weights
+Slot     22 : _b2Anchor       | lower 80 bits      =  Dual-PQ anchor biases
+Slot     23 : metadata        | address vault (160b) | bool vaultBound (8b)
+                              | uint8 replayCursor (8b) | uint8 lastRegimeCode (8b)
+Slot 24..31 : _replayRing[0..7]| 8 circular single-slot packed ReplayEntry words (208 bits used)
 ---------------------------------------------------------------------------------------------
 synapseHash() commitment = keccak256(slots[0..13] || (slot[14] & (2^80 - 1)))  [480 bytes]
 ```
+
+Each evolution call (`evolveAndInferWithFloor`, `YulActorCriticBrain.sol:308`) classifies the smoothed state and policy output via `_classifyRegime` (`L405-L433`) in strict precedence order, logs one packed `ReplayEntry` word (containing the full 48-bit `uint48 epoch`) into `_replayRing[replayCursor]` (`1 SSTORE`, advancing `(replayCursor + 1) & 7`), and emits `NeuralDecisionTelemetry`:
+
+**On-Chain Regime Classifier (`YulActorCriticBrain._classifyRegime`, `L405-L433`):**
+
+| Priority | Code | Label (`regimeLabelFor`) | Deterministic On-Chain Trigger Condition |
+| :---: | :---: | :--- | :--- |
+| 1 | `3` | `MEV_LOCKDOWN` | `antiMevMaxSlippageBps <= 300 && (x1 >= 1200 \|\| x6 >= 1200)` |
+| 2 | `2` | `ANTI_DUMP_SURGE` | `surgeAggressionBps >= 15000 && (x2 >= 800 \|\| x0 <= -400)` |
+| 3 | `4` | `DRY_CONSERVE` | `auctionDecayLambdaBps >= 100 && (x7 >= 400 \|\| x3 <= 800)` |
+| 4 | `1` | `BULL_OVERDRIVE` | `burnSplitBps >= 6600 && (x0 >= 400 \|\| x6 >= 400)` |
+| 5 | `0` | `BALANCED` | Default equilibrium regime when conditions 1 to 4 do not fire |
+
+**Single-Slot Bit Packing of `_replayRing[i]` (`YulActorCriticBrain._recordReplayAndEmitTelemetry`, `L370-L403`):**
+
+| Bit Slice | Width | Field in `ReplayEntry` | Description |
+| :--- | ---: | :--- | :--- |
+| `[0..39]` | `40 b` | `uint40 blockNum` | BSC execution block number |
+| `[40..87]` | `48 b` | `uint48 epoch` | Full 48-bit monotonic evolution epoch (zero wraparound) |
+| `[88..95]` | `8 b` | `uint8 regimeCode` | Classified regime code (`0..4`) |
+| `[96..111]` | `16 b` | `int16 rewardQ12` | Clamped Q12 evolution reward (`[-4096, 4096]`) |
+| `[112..127]` | `16 b` | `int16 criticVQ12` | Critic state-value estimate $V(s_t)$ |
+| `[128..143]` | `16 b` | `uint16 burnSplitBps` | Active burn split output (`[5000, 7500]`) |
+| `[144..159]` | `16 b` | `uint16 surgeBps` | Active surge multiplier (`[10000, 30000]`) |
+| `[160..175]` | `16 b` | `uint16 slipBps` | Active anti-MEV slippage ceiling (`[100, 1200]`) |
+| `[176..191]` | `16 b` | `uint16 lambdaBps` | Active CGDA decay rate (`[15, 200]`) |
+| `[192..207]` | `16 b` | `int16 floorDeltaBps` | Realized floor backing delta in basis points |
+
+Block explorers and off-chain indexers inspect live state directly via two view functions without replaying historical logs: `currentRegimeTelemetry()` (`L209-L240`), returning `(regimeCode, regimeLabel, currentEpoch, lastCriticVQ12, lastPolicy, currentSynapseHash)`, and `getReplayHistory()` (`L243-L248`), returning all 8 unpacked `ReplayEntry` structs and the next write index `replayCursor`.
 
 **Proposition 4.1 (Absence of Intermediate Overflow in 256-Bit Signed Yul Arithmetic).** *For all box-constrained weights $|w_{ij}| \le 8192 = 2^{13}$, arbitrary `int16` inputs $|x_{t,i}| \le 32768 = 2^{15}$ (or filtered $|\tilde{x}_{t,i}| \le 2^{12}$), and clamped hidden states $|h_{t,j}| \le 16384 = 2^{14}$, every intermediate product and sum in `YulActorCriticBrain` remains within $[-2^{32}, 2^{32}] \subset [-2^{255}, 2^{255} - 1]$.*
 
@@ -301,85 +405,99 @@ synapseHash() commitment = keccak256(slots[0..13] || (slot[14] & (2^80 - 1)))  [
 
 ### 4.4 Bounded Online TD(0) with Time-Aligned Eligibility and Trust-Region Control
 
-The on-chain reward is computed from verifiable accounting deltas:
+The on-chain reward combines verifiable floor-price growth, burn yield, and slippage penalty (`SynapseUISchema.computeBurnRewardAndFloorDelta`, `SynapseSchemaLib.sol:515`):
 
-$$R_t = \mathrm{clip}_{[-4096, 4096]}\!\left(\alpha \cdot \Delta P_{\text{floor}, t} + \beta \cdot \eta_{\text{burn}, t} - \gamma_{\text{slip}} \cdot L_{\text{slip}, t}\right),$$
+$$R_t = \mathrm{clip}_{[-4096, 4096]}\left(\alpha \cdot \Delta P_{\text{floor}, t} + \beta \cdot \eta_{\text{burn}, t} - \gamma_{\text{slip}} \cdot L_{\text{slip}, t}\right),$$
 
-yielding the Huber-clipped one-step TD(0) error ($\gamma = 7/8 = 0.875$) [Sutton & Barto, 2018]:
+producing the Huber-clipped one-step TD(0) error ($\gamma = 7/8 = 0.875$) [Sutton & Barto, 2018]:
 
-$$\delta_t = R_t + \mathrm{sdiv}\!\left(7\, V(s_t),\; 8\right) - V(s_{t-1}), \qquad \tilde{\delta}_t = \mathrm{clip}_{[-1024, 1024]}(\delta_t).$$
+$$\delta_t = R_t + \mathrm{sdiv}\left(7\, V(s_t),\; 8\right) - V(s_{t-1}), \qquad \tilde{\delta}_t = \mathrm{clip}_{[-1024, 1024]}(\delta_t).$$
 
-Online updates rotate across output head $k^* = \text{epoch} \bmod 5$ (limiting each epoch to four warm `SSTORE`s) and incorporate three numerical controls.
-
-First, because $\delta_t$ measures the prediction error of $V(s_{t-1})$ and the action taken at state $s_{t-1}$, the semi-gradient step uses the pre-transition hidden state $h_{t-1}$ read before updating Slot 15:
-
-$$g_{k^*, j}^{(t)} = \mathrm{sdiv}\!\left(\tilde{\delta}_t \cdot h_{t-1, j},\; 65536\right) \qquad \left(\eta = \frac{256}{4096} = 2^{-4},\; \frac{\eta}{Q_{12}} = 2^{-16}\right).$$
-
-Second, all fixed-point divisions use EVM signed division `sdiv(v, 2^p)` rather than arithmetic right shift `sar(p, v)`. Because `sar` rounds toward $-\infty$, any symmetric zero-mean variable $v$ ($\Pr(v = +m) = \Pr(v = -m)$) satisfies $\mathrm{sar}(p, +m) + \mathrm{sar}(p, -m) = -1$ whenever $2^p \nmid m$, introducing negative bias $\mathbb{E}[\mathrm{sar}(p, v)] = -\frac{1}{2}\Pr(2^p \nmid v) < 0$. By contrast, `sdiv` truncates symmetrically toward zero ($\mathrm{sdiv}(-v, 2^p) = -\mathrm{sdiv}(v, 2^p)$), yielding $\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$.
-
-Third, the Critic head ($k^* = 4$) updates freely inside the global box $[-8192, +8192]$, while the four Actor policy heads ($k^* \in \{0, 1, 2, 3\}$) are restricted to a bounded trust region around their PQ-approved anchor parameters ($\Delta_{\text{anchor}} = 256$ for weights, $\Delta_{\text{anchor}}^{\text{bias}} = 192$ for biases) with an L2 elastic restoring term:
+Online updates rotate across output head $k^* = \text{epoch} \bmod 5$ (limiting each epoch to warm `SSTORE`s on `_xEma`, `_hPrev`, `_w2[k*]`, `_b2`, and one ring slot) with three numerical controls:
+1. **Pre-transition eligibility:** The semi-gradient uses $h_{t-1}$ read prior to overwriting Slot 15: $g_{k^*, j}^{(t)} = \mathrm{sdiv}(\tilde{\delta}_t \cdot h_{t-1, j},\; 65536)$.
+2. **Odd-symmetric `sdiv`:** All fixed-point divisions use EVM `sdiv(v, 2^p)` rather than `sar(p, v)`. Because `sar` rounds toward $-\infty$, any symmetric zero-mean variable $v$ satisfies $\mathrm{sar}(p, +m) + \mathrm{sar}(p, -m) = -1$ whenever $2^p \nmid m$, causing negative bias $-\frac{1}{2}\Pr(2^p \nmid v) < 0$. By contrast, `sdiv` truncates symmetrically toward zero ($\mathrm{sdiv}(-v, 2^p) = -\mathrm{sdiv}(v, 2^p)$), yielding $\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$.
+3. **Critic-Actor trust-region separation:** The Critic head ($k^* = 4$) updates inside $[-8192, +8192]$, while the four Actor heads ($k^* \in \{0, 1, 2, 3\}$) remain bounded around their Dual-PQ anchor parameters ($\Delta_{\text{anchor}} = 256$ for weights, $\Delta_{\text{anchor}}^{\text{bias}} = 192$ for biases) with an L2 elastic pull ($\tau_{\text{L2}} = 16$) and sign inversion on slippage head $k = 3$:
 
 $$\begin{aligned}
-w_{4,j}^{(t+1)} &= \mathrm{clip}_{[-8192, 8192]}\!\left(w_{4,j}^{(t)} + \mathrm{clip}_{[-16, 16]}\!\left(g_{4,j}^{(t)}\right)\right), \\
-\Delta w_{k^*, j}^{(t)} &= \mathrm{clip}_{[-16, 16]}\!\left(g_{k^*, j}^{(t)} - \mathrm{sdiv}\!\left(w_{k^*, j}^{(t)} - w_{k^*, j}^{\text{anchor}},\; \tau_{\text{L2}}\right)\right) \qquad (k^* \in \{0,1,2,3\}), \\
-w_{k^*, j}^{(t+1)} &= \mathrm{clip}_{[\max(-8192,\, w_{k^*, j}^{\text{anchor}} - 256),\; \min(8192,\, w_{k^*, j}^{\text{anchor}} + 256)]}\!\left(w_{k^*, j}^{(t)} + \Delta w_{k^*, j}^{(t)}\right).
+w_{4,j}^{(t+1)} &= \mathrm{clip}_{[-8192, 8192]}\left(w_{4,j}^{(t)} + \mathrm{clip}_{[-16, 16]}\left(g_{4,j}^{(t)}\right)\right), \\
+\Delta w_{k^*, j}^{(t)} &= \mathrm{clip}_{[-16, 16]}\left(g_{k^*, j}^{(t)} - \mathrm{sdiv}\left(w_{k^*, j}^{(t)} - w_{k^*, j}^{\text{anchor}},\; 16\right)\right) \qquad (k^* \in \{0,1,2,3\}), \\
+w_{k^*, j}^{(t+1)} &= \mathrm{clip}_{[\max(-8192,\, w_{k^*, j}^{\text{anchor}} - 256),\; \min(8192,\, w_{k^*, j}^{\text{anchor}} + 256)]}\left(w_{k^*, j}^{(t)} + \Delta w_{k^*, j}^{(t)}\right).
 \end{aligned}$$
-
-Separating Critic adaptation from anchored Actor adaptation prevents long streaks of positive rewards from pushing `antiMevMaxSlippageBps` monotonically to its $12\%$ upper bound.
 
 ### 4.5 Theorem 1: Boundedness, Flash-Loan Resistance, and Anti-Saturation
 
-**Theorem 1 (Finite-State Boundedness, Single-Block Flash-Loan Resistance, Anti-Saturation, and Solvency Decoupling).** *Consider `YulActorCriticBrain` with block gate $B_{\min} = 3$, dual-path EMA filter with step clamp $\Delta_{\text{obs}} = 1024$, time-aligned $h_{t-1}$ `sdiv` updates, Huber clip $\delta_{\max} = 1024$, per-step clamp $\Delta_{\max} = 16$, Actor anchor radii $\Delta_{\text{anchor}} = 256$ and $\Delta_{\text{anchor}}^{\text{bias}} = 192$, parameter box $[-8192, 8192]$, and output projection $\Pi_{\mathcal{C}}$. Then:*
+**Theorem 1 (Finite-State Boundedness, Single-Block Flash-Loan Resistance, Anti-Saturation, and Solvency Decoupling).** *Consider `YulActorCriticBrain` with block gate $B_{\min} = 3$, dual-path EMA filter ($\Delta_{\text{obs}} = 1024$), time-aligned $h_{t-1}$ `sdiv` updates, Huber clip $\delta_{\max} = 1024$, step clip $\Delta_{\max} = 16$, Actor anchor radii $\Delta_{\text{anchor}} = 256$ and $\Delta_{\text{anchor}}^{\text{bias}} = 192$, parameter box $[-8192, 8192]$, and output projection $\Pi_{\mathcal{C}}$. Then:*
 
-1. *(Single-Block Flash-Loan Bound):* *For any flash-loan adversary $\mathcal{A}_1$ acting within a single block $b$: (i) if $b < b_{\text{last}} + B_{\min}$, weight drift is identically zero ($\|\Theta_{b^+} - \Theta_{b^-}\|_\infty = 0$) and the fast-path read-only EMA filter bounds input displacement by $\|\tilde{x}_t^{\text{fast}} - \tilde{x}_{t-1}\|_\infty \le 512$; (ii) if $b \ge b_{\text{last}} + B_{\min}$, $\mathcal{A}_1$ triggers at most one update in block $b$ with $\|\Theta_{b^+} - \Theta_{b^-}\|_\infty \le 16$ and $\|\tilde{x}_t - \tilde{x}_{t-1}\|_\infty \le 512$, independent of flash-loan capital.*
-2. *(Zero-Bias Noise Stability and Actor Anchor Bound):* *Under any symmetric zero-mean perturbation in TD error, odd-symmetric `sdiv` introduces zero directional drift ($\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$). Under arbitrary reward sequences (including $R_t = +4096$ for all $t \ge 0$), every Actor weight stays within $|w_{k,j}^{(t)} - w_{k,j}^{\text{anchor}}| \le 256$ and bias within $|b_{2,k}^{(t)} - b_{2,k}^{\text{anchor}}| \le 192$, bounding live policy logit deviation from the PQ-approved anchor policy $\pi^{\text{anchor}}$ for any hidden state $h_t$ by:*
+1. *(Single-Block Flash-Loan Bound):* *For any flash-loan adversary $\mathcal{A}_1$ acting within block $b$: (i) if $b < b_{\text{last}} + B_{\min}$, weight drift is identically zero ($\|\Theta_{b^+} - \Theta_{b^-}\|_\infty = 0$) and the read-only EMA filter bounds input displacement by $\|\tilde{x}_t^{\text{fast}} - \tilde{x}_{t-1}\|_\infty \le 512$; (ii) if $b \ge b_{\text{last}} + B_{\min}$, $\mathcal{A}_1$ triggers at most one update in block $b$ with $\|\Theta_{b^+} - \Theta_{b^-}\|_\infty \le 16$ and $\|\tilde{x}_t - \tilde{x}_{t-1}\|_\infty \le 512$, independent of flash-loan capital.*
+2. *(Zero-Bias Noise Stability and Actor Anchor Bound):* *Under any symmetric zero-mean perturbation in TD error, odd-symmetric `sdiv` introduces zero directional drift ($\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$). Under arbitrary reward sequences (including $R_t = +4096$ for all $t \ge 0$), every Actor weight stays within $|w_{k,j}^{(t)} - w_{k,j}^{\text{anchor}}| \le 256$ and bias within $|b_{2,k}^{(t)} - b_{2,k}^{\text{anchor}}| \le 192$, bounding live policy logit deviation from the Dual-PQ anchor policy $\pi^{\text{anchor}}$ for any hidden state $h_t$ by:*
    $$\left|y_{t,k} - y_{t,k}^{\text{anchor}}(h_t)\right| \;\le\; \frac{1}{16}\|h_t\|_1 + 192.$$
 3. *(Multi-Block Wash-Trade Cost Lower Bound):* *Displacing a Critic coordinate by $D_w \in (0, 2 W_{\max}]$ (or an Actor coordinate up to its anchor boundary $D_w \le 256$) requires at least $K(D_w) \ge \lceil D_w / 16 \rceil$ targeted epochs spanning at least $5(K - 1) B_{\min}$ blocks, with irrecoverable cost:*
    $$C_{\text{adv}}(D_w) \;\ge\; \left\lceil \frac{D_w}{16} \right\rceil \cdot \left(V_{\min}(\tau_{\text{flap}} + f_{\text{amm}}) + C_{\text{gas}}^{\text{epoch}}\right),$$
-   *where the Flap tax portion $\lceil D_w / 16 \rceil V_{\min} \tau_{\text{flap}}$ accrues directly to the vault and raises $P_{\text{floor}}$ (Theorem 3).*
-4. *(Compact State Space and Solvency Decoupling):* *For all $t \ge 0$, $\|\tilde{x}_t\|_\infty \le 4096$, $\|h_t\|_\infty \le 16384$, $|V(s_t)| \le 16384$, $\|\Theta_t\|_\infty \le 8192$, and $\pi(s_t) \in \mathcal{C}$. Because Theorems 2 and 3 depend only on $\beta_{\text{burn}} \le 0.75$ and segregated ledgers, no parameter trajectory can violate credit solvency or floor monotonicity.*
+   *where the Flap tax component accrues directly to the vault and credit bank, lifting $P_{\text{floor}}$ (Theorem 3).*
+4. *(Compact State Space and Solvency Decoupling):* *For all $t \ge 0$, $\|\tilde{x}_t\|_\infty \le 4096$, $\|h_t\|_\infty \le 16384$, $|V(s_t)| \le 16384$, $\|\Theta_t\|_\infty \le 8192$, and $\pi(s_t) \in \mathcal{C}$. Because Theorems 2 and 3 depend only on $\beta_{\text{burn}} \le 0.75$ and physically segregated ledgers, no parameter trajectory can impair credit solvency or floor monotonicity.*
 
-*Proof.* (1) When $b < b_{\text{last}} + 3$, `evolveAndInfer` performs zero `SSTORE`s and applies the read-only EMA filter, bounding every coordinate change relative to `_xEma` by $\mathrm{sdiv}(1024, 2) = 512$. When $b \ge b_{\text{last}} + 3$, the first call writes `lastEvolveBlk = b` into Slot 14, blocking a second evolution in block $b$, while clamping $|\Delta \tilde{x}_{t,i}| \le 512$ and $|\Delta w| \le 16$. (2) Odd symmetry $\mathrm{sdiv}(-v, 2^p) = -\mathrm{sdiv}(v, 2^p)$ implies $\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$ for symmetric zero-mean $v$. Applying the triangle inequality to the affine head output under $|w_{k,j}^{(t)} - w_{k,j}^{\text{anchor}}| \le 256$ and $|b_{2,k}^{(t)} - b_{2,k}^{\text{anchor}}| \le 192$ yields $|y_{t,k} - y_{t,k}^{\text{anchor}}(h_t)| \le 192 + \frac{256}{4096}\|h_t\|_1$. When $\tilde{\delta}_t$ subsides, the L2 restoring term contracts $w_{k,j}^{(t)}$ toward $w_{k,j}^{\text{anchor}}$. (3) Head rotation updates head $k$ once every $5$ epochs, requiring $\ge 5 B_{\min} = 15$ blocks between consecutive steps on the same head and paying tax and pool fees on volume $V_{\min}$ in each targeted epoch. (4) Immediate from explicit saturation clamps on Slots 0 through 16, Proposition 4.1, and post-inference projection $\Pi_{\mathcal{C}}$. $\square$
+*Proof.* (1) When $b < b_{\text{last}} + 3$, `_evolveAndInferEntry` performs zero `SSTORE`s and applies `_computeSmoothedFeaturesPure`, bounding coordinate change by $\mathrm{sdiv}(1024, 2) = 512$. When $b \ge b_{\text{last}} + 3$, the first call writes `lastEvolveBlk = b` into Slot 14, blocking a second evolution in block $b$, while clamping $|\Delta \tilde{x}_{t,i}| \le 512$ and $|\Delta w| \le 16$. (2) Odd symmetry $\mathrm{sdiv}(-v, 2^p) = -\mathrm{sdiv}(v, 2^p)$ implies $\mathbb{E}[\mathrm{sdiv}(v, 2^p)] = 0$. Applying the triangle inequality under $|w_{k,j}^{(t)} - w_{k,j}^{\text{anchor}}| \le 256$ and $|b_{2,k}^{(t)} - b_{2,k}^{\text{anchor}}| \le 192$ gives $|y_{t,k} - y_{t,k}^{\text{anchor}}(h_t)| \le 192 + \frac{256}{4096}\|h_t\|_1$. (3) Head rotation updates head $k$ once every $5$ epochs ($\ge 15$ blocks per step), requiring volume $V_{\min}$ per epoch. (4) Immediate from saturation clamps on Slots 0 through 16, Proposition 4.1, and projection $\Pi_{\mathcal{C}}$. $\square$
 
 ---
 
-## 5. Post-Quantum Governance, BEP-736 Cutover, and Privilege Bounds
+## 5. Post-Quantum Governance, User-Level PQ Vault Locks, BEP-736 Cutover, and Privilege Bounds
 
-Deep weight updates (`evolveDeepWeightsPQ`, replacing $W_1, b_1$, live $W_2, b_2$, and the anchor slots $\Theta^{\text{anchor}}$) and optional signed strikes (`pulseNeuralBurnPQ`) authenticate solely through `DualPQHookeVerifier` (`contracts/DualPQHookeVerifier.sol`), with zero ECDSA administrative authority (`owner = 0x0000000000000000000000000000000000000000`).
+SynapseQ V3 eliminates ECDSA administrative keys across all five contracts (`owner = 0x0000000000000000000000000000000000000000`) and extends post-quantum verification to two distinct trust planes: Dual-PQ protocol weight governance on `YulActorCriticBrain` and optional user-level `ML-DSA-65` asset custody on `SynapseFloorCreditBank`.
 
-### 5.1 Hybrid QROM Security Model and Action-Bound Hash Chain
+### 5.1 Hybrid QROM Governance Security Model and Action-Bound Hash Chain
 
-`DualPQHookeVerifier` fixes immutable `keccak256` commitments ($H_{\text{ML}}$, $H_{\text{SLH}}$) to two independent NIST standards: **FIPS-204 `ML-DSA-65`** [NIST FIPS 204, 2024] (Module-LWE / Module-SIS lattice hardness, Security Category 3, $|\text{pk}| = 1{,}952\text{ B}$, $|\text{sig}| = 3{,}309\text{ B}$) and **FIPS-205 `SLH-DSA-SHA2-128s`** [NIST FIPS 205, 2024] (stateless hash-based signatures relying solely on SHA-256, Security Category 1, $|\text{pk}| = 32\text{ B}$, $|\text{sig}| = 7{,}856\text{ B}$).
+`DualPQHookeVerifier` (`contracts/DualPQHookeVerifier.sol`) fixes immutable `keccak256` commitments ($H_{\text{ML}}$, $H_{\text{SLH}}$) to two independent NIST standards: **FIPS-204 `ML-DSA-65`** [NIST FIPS 204, 2024] (Module-LWE / Module-SIS lattice hardness, Security Category 3, $|\text{pk}| = 1{,}952\text{ B}$, $|\text{sig}| = 3{,}309\text{ B}$) and **FIPS-205 `SLH-DSA-SHA2-128s`** [NIST FIPS 205, 2024] (stateless SHA-256 hash-based signatures, Security Category 1, $|\text{pk}| = 32\text{ B}$, $|\text{sig}| = 7{,}856\text{ B}$).
 
-Both `consumeSingleMLDSA` (`DualPQHookeVerifier.sol:167`) and `consumeDualPQHashChain` (`L181`) bind an explicit `bytes32 action` domain separator and per-consumer rolling hash chain inside the signed digest:
+Both `consumeSingleMLDSA` (`DualPQHookeVerifier.sol:181`) and `consumeDualPQHashChain` (`L195`) bind an explicit `bytes32 action` domain separator and per-consumer rolling hash chain inside the signed digest:
 
 $$\begin{aligned}
-T_0(c) &= \mathrm{keccak256}\!\left(\texttt{"SYNAPSE\_PQ27\_CHAIN\_GENESIS"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; H_{\text{ML}},\; H_{\text{SLH}}\right), \\
-d_e^{\text{dual}} &= \mathrm{keccak256}\!\left(\texttt{"SYNAPSE\_PQ27\_DUAL\_GOV"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; e,\; T_e,\; \texttt{action},\; H_{\text{payload}}\right), \\
-T_{e+1} &= \mathrm{keccak256}\!\left(T_e,\; e + 1,\; \texttt{action},\; H_{\text{payload}},\; d_e^{\text{dual}}\right), \\
-d_n^{\text{single}} &= \mathrm{keccak256}\!\left(\texttt{"SYNAPSE\_PQ27\_SINGLE\_OP"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; n,\; \texttt{action},\; H_{\text{payload}}\right).
+T_0(c) &= \mathrm{keccak256}\left(\texttt{"SYNAPSE\_PQ27\_CHAIN\_GENESIS"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; H_{\text{ML}},\; H_{\text{SLH}}\right), \\
+d_e^{\text{dual}} &= \mathrm{keccak256}\left(\texttt{"SYNAPSE\_PQ27\_DUAL\_GOV"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; e,\; T_e,\; \texttt{action},\; H_{\text{payload}}\right), \\
+T_{e+1} &= \mathrm{keccak256}\left(T_e,\; e + 1,\; \texttt{action},\; H_{\text{payload}},\; d_e^{\text{dual}}\right), \\
+d_n^{\text{single}} &= \mathrm{keccak256}\left(\texttt{"SYNAPSE\_PQ27\_SINGLE\_OP"},\; \texttt{chainId},\; \texttt{verifier},\; c,\; n,\; \texttt{action},\; H_{\text{payload}}\right).
 \end{aligned}$$
 
-Every Dual-PQ call must supply `expectedPrevTip == T_e`, preventing cross-chain, cross-consumer, cross-action, out-of-order, and reorganization replay.
+Every Dual-PQ call requires `expectedPrevTip == T_e`, preventing cross-chain, cross-consumer, cross-action, out-of-order, and reorganization replay.
 
 **Theorem 5.1 (Hybrid QROM Unforgeability Bound).** *Model `keccak256` in the Quantum Random Oracle Model (QROM) as a quantum-accessible random oracle $H : \{0,1\}^* \to \{0,1\}^{256}$. For any quantum polynomial-time (QPT) adversary $\mathcal{A}_4$ making at most $q_H$ superposition oracle queries and $q_s$ classical signing queries against honest signers holding $(\text{sk}_{\text{ML}}, \text{sk}_{\text{SLH}})$, the advantage of forging an unqueried Dual-PQ transition $(T_e, \texttt{action}^*, H_{\text{payload}}^*, \text{sig}^*_{\text{ML}}, \text{sig}^*_{\text{SLH}})$ satisfies:*
 
-$$\mathrm{Adv}_{\text{Dual-PQ}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4) \;\le\; \min\!\left(\mathrm{Adv}_{\text{ML-DSA-65}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4),\; \mathrm{Adv}_{\text{SLH-DSA-128s}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4)\right) + O\!\left(\frac{q_H^3}{2^{256}}\right).$$
+$$\mathrm{Adv}_{\text{Dual-PQ}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4) \;\le\; \min\left(\mathrm{Adv}_{\text{ML-DSA-65}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4),\; \mathrm{Adv}_{\text{SLH-DSA-128s}}^{\text{QROM-EUF-CMA}}(\mathcal{A}_4)\right) + O\left(\frac{q_H^3}{2^{256}}\right).$$
 
-*Proof.* Acceptance requires $\mathrm{keccak256}(\text{pk}_{\text{ML}}) = H_{\text{ML}}$, $\mathrm{keccak256}(\text{pk}_{\text{SLH}}) = H_{\text{SLH}}$, $\mathsf{Verify}_{\text{ML}}(\text{pk}_{\text{ML}}, d_e^{\text{dual}}, \text{sig}^*_{\text{ML}}) = 1$, and $\mathsf{Verify}_{\text{SLH}}(\text{pk}_{\text{SLH}}, d_e^{\text{dual}}, \text{sig}^*_{\text{SLH}}) = 1$. By Zhandry's quantum collision bound in the QROM [Zhandry, 2015], finding any `keccak256` collision on key commitments, chain tips, or action-bound digests takes probability at most $O(q_H^3 / 2^{256})$. Conditioned on no hash collision, $d_e^{\text{dual}}$ is fresh across all chains, consumers, epochs, and actions, so a valid forgery simultaneously breaks both `ML-DSA-65` and `SLH-DSA-SHA2-128s`. Since $\Pr[E_{\text{ML}} \cap E_{\text{SLH}}] \le \min(\Pr[E_{\text{ML}}], \Pr[E_{\text{SLH}}])$, unforgeability holds provided at least one of the two hardness assumptions holds. $\square$
+*Proof.* Acceptance requires $\mathrm{keccak256}(\text{pk}_{\text{ML}}) = H_{\text{ML}}$, $\mathrm{keccak256}(\text{pk}_{\text{SLH}}) = H_{\text{SLH}}$, $\mathsf{Verify}_{\text{ML}}(\text{pk}_{\text{ML}}, d_e^{\text{dual}}, \text{sig}^*_{\text{ML}}) = 1$, and $\mathsf{Verify}_{\text{SLH}}(\text{pk}_{\text{SLH}}, d_e^{\text{dual}}, \text{sig}^*_{\text{SLH}}) = 1$. By Zhandry's quantum collision bound in the QROM [Zhandry, 2015], finding any `keccak256` collision on key commitments, chain tips, or action-bound digests succeeds with probability at most $O(q_H^3 / 2^{256})$. Conditioned on no hash collision, $d_e^{\text{dual}}$ is fresh across chains, consumers, epochs, and actions, so a forgery breaks both `ML-DSA-65` and `SLH-DSA-SHA2-128s` simultaneously. Since $\Pr[E_{\text{ML}} \cap E_{\text{SLH}}] \le \min(\Pr[E_{\text{ML}}], \Pr[E_{\text{SLH}}])$, unforgeability holds whenever at least one of the two assumptions holds. $\square$
 
-**Assumption 5.1 (Offline Dual-Key Custody and Immutable Key Commitments).** Theorem 5.1 addresses cryptographic forgery only. Production security additionally assumes: (1) physically separated, air-gapped generation and custody of $\text{sk}_{\text{ML}}$ and $\text{sk}_{\text{SLH}}$ (e.g., separate HSMs or independent threshold ceremonies) so a single host compromise does not leak both keys; (2) recognition that `mlPubKeyHash` and `slhPubKeyHash` are `immutable` with no in-place key-rotation hook, meaning key replacement requires deploying a new verifier and vault stack; and (3) independent offline verification of `(chainId, verifier, consumer, dualEpoch, currentHashChainTip, action, payloadHash)` and the 5-rule on-chain benchmark before signing.
+**Assumption 5.1 (Offline Dual-Key Custody and Immutable Commitments).** Theorem 5.1 addresses cryptographic forgery only. Production security additionally assumes: (1) physically separated, air-gapped generation and custody of $\text{sk}_{\text{ML}}$ and $\text{sk}_{\text{SLH}}$ so a single host breach does not expose both keys; (2) recognition that `mlPubKeyHash` and `slhPubKeyHash` are `immutable` with no in-place key-rotation hook; and (3) offline verification of `(chainId, verifier, consumer, dualEpoch, currentHashChainTip, action, payloadHash)` and the 5-rule benchmark prior to signing.
 
-### 5.2 BEP-736 Hooke Precompile Cutover Semantics
+### 5.2 User-Level Post-Quantum Asset Custody (`PQ Vault Lock` and `repayBNBPQ`)
 
-`DualPQHookeVerifier` transitions from codehash-pinned BSC Mainnet EVM verifiers to BEP-736 native Hooke precompiles on the exact activation block without any administrative transaction. Table 2 specifies the exact wire layouts and fallback contracts.
+A structural limitation of governance-only post-quantum designs is that individual token holders remain wholly dependent on `secp256k1` ECDSA wallets: a compromised ECDSA private key or a future quantum adversary can still transfer a user's tokens out of their address. SynapseQ V3 addresses this directly inside `SynapseFloorCreditBank` (`contracts/SynapseFloorCreditBank.sol`) by adding an optional user-supplied `bytes32 pqUnlockPubKeyHash` field to every `Loan` record (`L59-L67`) and exposing three distinct position modes in `borrowBNB(collateralAmount, durationSeconds, borrowLtvBps, pqUnlockPubKeyHash)` (`L273-L329`):
+
+| Mode | Parameters Passed to `borrowBNB` | `debtBNB`, Minimum & Fee | Maturity & `defaultAndBurn` | Unlock Path |
+| :--- | :--- | :--- | :--- | :--- |
+| **Mode A: Zero-Debt PQ Vault Lock** | `borrowLtvBps == 0`, non-zero `pqUnlockPubKeyHash` | `0 BNB`, zero minimum threshold, `0` fee | `maturity = type(uint64).max`; `defaultAndBurn` permanently reverts (`ZeroDebtVaultCannotDefault`) | `repayBNBPQ` only (`ML-DSA-65` signature required; `repayBNB` reverts `PostQuantumLockActive`) |
+| **Mode B: Standard Floor Loan** | `1 <= borrowLtvBps <= effectiveLtvBps()`, `pqUnlockPubKeyHash == 0` | Up to `95%` dynamic LTV, `>= 0.001 BNB` principal, `0.5%` orig fee | `1` to `365` days; permissionless `defaultAndBurn` after maturity | `repayBNB` by `borrower` with exact `debtBNB` before maturity |
+| **Mode C: PQ-Locked Floor Loan** | `1 <= borrowLtvBps <= effectiveLtvBps()`, non-zero `pqUnlockPubKeyHash` | Up to `95%` dynamic LTV, `>= 0.001 BNB` principal, `0.5%` orig fee | `1` to `365` days; permissionless `defaultAndBurn` after maturity preserves bank solvency | `repayBNBPQ` only (exact `debtBNB` + `ML-DSA-65` signature before maturity; `repayBNB` reverts `PostQuantumLockActive`) |
+
+To unlock a Mode A or Mode C position, any relayer or fresh ECDSA recovery address calls `repayBNBPQ(loanId, recipient, deadline, mlPubKey, mlSig)` (`SynapseFloorCreditBank.sol:444-477`), supplying exact `msg.value == l.debtBNB` (`0` for Mode A). The bank checks that `recipient` is non-zero (distinct from `0x0000000000000000000000000000000000000000`), `block.timestamp <= deadline`, `l.active == true`, `l.pqUnlockPubKeyHash` is non-zero, maturity for debt-bearing loans, and `keccak256(mlPubKey) == l.pqUnlockPubKeyHash`, then computes the domain-separated unlock digest (`computeUserPQUnlockDigest`, `L247-L264`):
+
+$$d_{\text{unlock}} = \mathrm{keccak256}\left(\texttt{"SYNAPSE\_PQ3\_USER\_UNLOCK"},\; \texttt{chainId},\; \texttt{creditBank},\; \texttt{loanId},\; \texttt{borrower},\; \texttt{pqUnlockPubKeyHash},\; \texttt{recipient},\; \texttt{deadline}\right),$$
+
+and calls `pqVerifier.verifyExternalMLDSA(digest, mlPubKey, mlSig)` (`DualPQHookeVerifier.sol:132-148`). Upon verification, `l.active` flips to `false`, debt and locked collateral decrement, `debtBNB` (if non-zero) credits `floorReserveBNB`, and `collateralTokens` transfer directly to `recipient`.
+
+**Proposition 5.1 (User-Level Post-Quantum Custody Security and Solvency Compatibility).** *Consider any position $i$ created in `SynapseFloorCreditBank` with `pqUnlockPubKeyHash` $= H_u = \mathrm{keccak256}(\text{pk}_u)$ for a holder's personal FIPS-204 `ML-DSA-65` keypair $(\text{pk}_u, \text{sk}_u)$:*
+1. *(ECDSA Compromise and Shor Immunity for Mode A Custody):* *If $d_i = 0$, neither `repayBNB` (reverts `PostQuantumLockActive`) nor `defaultAndBurn` (reverts `ZeroDebtVaultCannotDefault`) can touch position $i$, and Mode A imposes zero minimum principal requirement. An adversary $\mathcal{A}_4$ who steals the depositor's ECDSA private key or breaks `secp256k1` via Shor's algorithm cannot move $c_i$ without forging an `ML-DSA-65` signature under $\text{pk}_u$ (or finding a `keccak256` second preimage on $H_u$ or $d_{\text{unlock}}$). Conversely, the honest holder can submit `repayBNBPQ` from any newly generated ECDSA recovery wallet or relayer to sweep $c_i$ to a clean `recipient`.*
+2. *(Non-Blocking Default on Mode C Debt Positions):* *If $d_i \ge 0.001\text{ BNB}$ and `block.timestamp > l.maturity`, `defaultAndBurn(i)` executes permissionlessly without requiring the borrower's `ML-DSA-65` key (with companion vault signaling isolated in `try/catch`), burning $c_i$ and raising $P_{\text{floor}}$. Loss or withholding of a user's `ML-DSA-65` key therefore cannot create bad debt or freeze bank solvency.*
+3. *(Governance State Isolation and Single-Use Anti-Replay):* *`DualPQHookeVerifier.verifyExternalMLDSA` is a `view` entrypoint that never reads or writes `singleNonces`, `dualEpochs`, or `hashChainTips`. User unlocks cannot interfere with protocol governance nonces, and setting `loans[loanId].active = false` prior to token transfer prevents replay of any signed unlock.* $\square$
+
+### 5.3 BEP-736 Hooke Precompile Cutover Semantics
+
+`DualPQHookeVerifier` transitions automatically from `EXTCODEHASH`-pinned BSC Mainnet EVM verifiers to BEP-736 native Hooke precompiles on the exact activation block with zero administrative transactions. Table 2 specifies the exact wire formats and fallback contracts.
 
 | Primitive | Native BEP-736 Precompile & Calldata | Pre-Hooke BSC Mainnet EVM Verifier (`EXTCODEHASH`-Pinned) & Calldata |
 | :--- | :--- | :--- |
 | **FIPS-204 `ML-DSA-65`** | `0x0000000000000000000000000000000000000071` (`5,293 B`): `pk[1952] \|\| digest[32] \|\| sig[3309]` | `MlDsa65OptV4` at `0xaf966D966D97883a8Bb52f57a8933AC36FB77126` (`5,293 B`): `pk[1952] \|\| sig[3309] \|\| digest[32]` |
 | **FIPS-205 `SLH-DSA-SHA2-128s`** | `0x0000000000000000000000000000000000000072` (`7,920 B`): `pk[32] \|\| digest[32] \|\| sig[7856]` | `GlauxSlhVerifier` at `0xaA9B58FF401A68C546c6367549f37A8E91D45011`: `verifyPure(pk, "", digest, sig)` (`0x3187b2d4`) |
 
-For each precompile address $P$ and packed BEP-736 payload $m$, `(bool nOk, bytes memory nRet) = P.staticcall(m)` evaluates four mutually exclusive cases:
+For governance paths (`_verifyPinnedMLDSA` at `DualPQHookeVerifier.sol:226` and `_verifyPinnedSLHDSA` at `L249`), `(bool nOk, bytes memory nRet) = P.staticcall(m)` evaluates four mutually exclusive cases:
 
 | Case | `STATICCALL` Outcome `(nOk, nRet)` | Interpretation | Action |
 | :--- | :--- | :--- | :--- |
@@ -388,61 +506,69 @@ For each precompile address $P$ and packed BEP-736 payload $m$, `(bool nOk, byte
 | **3** | `nOk == true && nRet.length > 0` (incl. 32-byte canonical `0`) | Post-Hooke native invalid | Revert (`InvalidPQSignature`), no fallback |
 | **4** | `nOk == true && nRet.length == 0` (empty `0x`) | Pre-Hooke unactivated address | Check `verifier.codehash == pinnedCodehash` (`VerifierCodeChanged` otherwise), then call EVM fallback; accept iff `ok && ret.length == 32 && uint256(bytes32(ret)) == 1`. Empty `0x` never passes. |
 
-Once Hooke activates at block $b_{\text{Hooke}}$, both precompiles return non-empty 32-byte words on all calls. Case 4 becomes permanently unreachable, and any canonical `0` return reverts immediately without touching the EVM fallback.
+For user-level `verifyExternalMLDSA` (`DualPQHookeVerifier.sol:132-148`), `_isMlNativeActive()` (`L216`) probes `0x0000000000000000000000000000000000000071` with the 4-byte malformed vector `0x01020304`. Pre-Hooke returns empty `0x` (`mlNative = false`), routing to `EXTCODEHASH`-pinned `MlDsa65OptV4`; post-Hooke returns a canonical 32-byte `0` (`mlNative = true`), enforcing native `0x0000000000000000000000000000000000000071` verification exclusively with zero fallback to the EVM verifier.
 
-### 5.3 Deep Weight Evolution and Five-Rule On-Chain Benchmark
+### 5.4 Deep Weight Evolution and Five-Rule On-Chain Benchmark
 
-Candidate weights $\Theta' = (W'_1, b'_1, W'_2, b'_2)$ submitted via `evolveDeepWeightsPQ` (`YulActorCriticBrain.sol:501`) must pass three checks before storage commitment:
+Candidate weights $\Theta' = (W'_1, b'_1, W'_2, b'_2)$ submitted via `evolveDeepWeightsPQ` (`YulActorCriticBrain.sol:667`) must pass three checks before storage commitment:
 
-1. All 229 signed `int16` coordinates satisfy $w \in [-8192, +8192]$ (`_validateAllWeights`).
-2. Four pure-Yul forward passes run on-chain across four synthetic stress tensors (`Bull`, `Crash`, `MEV Spike`, `Dry Chop`) spanning distinct deflation coordinates `x[4] ∈ {200, 1200, 2400, 3600}` (avoiding a rank-deficient blind spot along coordinate $4$). The outputs must satisfy five rules (`BenchmarkRegressionFailed(1..5)`):
+1. All 229 signed `int16` coordinates satisfy $w \in [-8192, +8192]$ (`_validateAllWeights`, `L1023`).
+2. Four pure-Yul forward passes execute on-chain across four synthetic stress tensors (`Bull`, `Crash`, `MEV Spike`, `Dry Chop`) spanning distinct deflation coordinates `x[4] ∈ {200, 1200, 2400, 3600}` (`_runOnChainAntiRegressionBenchmark`, `L1040`), enforcing five rules (`BenchmarkRegressionFailed(1..5)`):
    - **Rule 1 (`Crash` counter-strike):** `pCrash.surgeAggressionBps >= 18000` and `pCrash.surgeAggressionBps >= pDry.surgeAggressionBps + 2500`.
    - **Rule 2 (`Crash` floor retention and `Bull` burn bias):** `pCrash.burnSplitBps <= 7000` and `pBull.burnSplitBps >= 5500`.
    - **Rule 3 (`MEV` slippage tightening):** `pMev.antiMevMaxSlippageBps <= 500` and `pMev.antiMevMaxSlippageBps < pCrash.antiMevMaxSlippageBps`.
    - **Rule 4 (`Dry` clearing and ammo conservation):** `pDry.auctionDecayLambdaBps > pBull.auctionDecayLambdaBps` and `pDry.surgeAggressionBps <= 18000`.
    - **Rule 5 (Calm-regime slippage and Critic bounds):** `pBull.antiMevMaxSlippageBps <= 700`, `pDry.antiMevMaxSlippageBps <= 700`, `|pBull.criticValueQ12| <= 4096`, and `|pCrash.criticValueQ12| <= 4096`.
-3. Upon Dual-PQ approval bound to `ACTION_DEEP_WEIGHTS_UPGRADE`, `evolveDeepWeightsPQ` writes $\Theta'$, refreshes the Actor anchor slots ($\Theta^{\text{anchor}} \leftarrow \Theta'_{\text{actor}}$), and resets both `_hPrev = 0` and `lastVQ12 = 0` in Slot 14 so the first post-upgrade epoch does not experience a bootstrap shock against an obsolete Critic baseline.
+3. Upon Dual-PQ approval bound to `ACTION_DEEP_WEIGHTS_UPGRADE`, `evolveDeepWeightsPQ` writes $\Theta'$, refreshes the Actor anchor slots ($\Theta^{\text{anchor}} \leftarrow \Theta'_{\text{actor}}$), and resets both `_hPrev = 0` and `lastVQ12 = 0` in Slot 14 while preserving `lastEvolveBlk` and `epoch`.
 
-### 5.4 Governance and Access-Control Privilege Matrix
+### 5.5 Five-Contract Governance and Access-Control Privilege Matrix
 
-Table 3 lists every external state-mutating entrypoint across all three core contracts, confirming the absence of administrative withdrawal, pause, proxy-upgrade, or key-swap functions.
+Table 3 lists every external state-mutating entrypoint across all five SynapseQ V3 contracts, confirming the complete absence of administrative withdrawal, pause, proxy-upgrade, or key-swap functions.
 
 | Contract | External State-Mutating Function | Caller Authorization | ECDSA Admin Privilege | Enforced On-Chain Bounds |
 | :--- | :--- | :--- | :--- | :--- |
-| `NeuroQuantumFlapVaultV2` | `receive()` (`L476`) | Permissionless | None | Warm $O(1)$ accumulator (`27,404 gas` < `30k` Flap Rule 005); zero external calls |
-| `NeuroQuantumFlapVaultV2` | `bindToken(address)` (`L485`) | `bootstrapper` (one-time) | None post-init (`tokenBound` locks) | Operational token check; preloads Portal `sellTaxRate`/`buyTaxRate` before Loan #1; irreversible |
-| `NeuroQuantumFlapVaultV2` | `syncTax()` (`L511`) | Permissionless | None | `_syncTaxWithReservedOutflow(0)` + EMA update; $\ge 20\%$ routed to `floorReserveBNB` |
-| `NeuroQuantumFlapVaultV2` | `pokeOracle()` (`L517`) | Permissionless | None | Block-gated (`1/block`), `±20%` spot clamp ($\le 5\%$ EMA move/block), `expectedPool == portalPool` check |
-| `NeuroQuantumFlapVaultV2` | `pulseNeuralBurn(minOut, maxRounds)` (`L672`) | Permissionless | None | `1..4` rounds from `gatlingReserveWei`; `min(emaPriceWei, preSpot)` slippage floor; single post-swap TD(0) step; payout $\le \min(5\%\text{ tax}, 10\%\text{ strike}, 0.006\text{ BNB})$ |
-| `NeuroQuantumFlapVaultV2` | `pulseNeuralBurnPQ(...)` (`L691`) | Single-PQ (`ML-DSA-65`) | None | Bound to `action`, `singleNonces`, `deadline`; same spend and slippage bounds as `pulseNeuralBurn` |
-| `NeuroQuantumFlapVaultV2` | `openBurnAuction()` (`L824`) | Permissionless | None | Chamber 1 `auctionFreeWei` only (`[0.005, 0.25]` BNB); single active auction guard |
-| `NeuroQuantumFlapVaultV2` | `recycleStaleAuction()` (`L833`) | Permissionless | None | Post-staleness window only; returns `bnbPayout` cleanly to `auctionFreeWei` |
-| `NeuroQuantumFlapVaultV2` | `fillBurnAuction(maxIn, recipient)` (`L848`) | Permissionless | None | Monotone Padé `[4/4]` $Q(b)$ + panic boost; safe `_burnTokens`; `_syncTaxWithReservedOutflow(bnbPaid)` |
-| `NeuroQuantumFlapVaultV2` | `borrowBNB(collat, duration)` (`L918`) | Permissionless | None | Measured received collateral; `MIN_CIRCULATING_GUARD`; dynamic LTV $\theta_{\text{eff}} \le 95\%(1-\tau_{\text{burn}})$; $0.5\%$ fee (`80%+` floor) |
-| `NeuroQuantumFlapVaultV2` | `repayBNB(loanId)` (`L1002`) | Borrower (`loan.borrower`) | None | Exact `debtBNB` principal before maturity; unlocks exact `collateralTokens` |
-| `NeuroQuantumFlapVaultV2` | `defaultAndBurn(loanId)` (`L1021`) | Permissionless | None | Post-maturity only; safe `_burnTokens` 100% collateral burn; bounty $\le \min(10\%\text{ surplus}, 0.01\text{ BNB})$ + `candidateFloor >= floorBefore` guard |
-| `YulActorCriticBrain` | `bindVault(address)` (`L128`) | `bootstrapper` (one-time) | None post-init (`vaultBound` locks) | Irreversible binding to `NeuroQuantumFlapVaultV2`; zero privilege thereafter |
-| `YulActorCriticBrain` | `evolveAndInfer(rawX, reward)` (`L219`) | Vault (`msg.sender == vault`) | None | `MIN_EVOLVE_BLOCKS = 3`; dual-path EMA `±1024`; `sdiv` TD(0) on $h_{t-1}$; Actor anchor bounds `±256`/`±192`; output projection $\Pi_{\mathcal{C}}$ |
-| `YulActorCriticBrain` | `evolveDeepWeightsPQ(...)` (`L501`) | Dual-PQ (`ML-DSA-65` $\wedge$ `SLH-DSA-128s`) | None | Box `[-8192, 8192]` + 5-rule / 4-scenario benchmark + rolling hash-chain tip + `ACTION_DEEP_WEIGHTS_UPGRADE`; resets `_hPrev = 0, lastV = 0` |
-| `DualPQHookeVerifier` | `consumeSingleMLDSA(...)` (`L167`) | Consumer (`msg.sender`-isolated) | None | Pinned `ML-DSA-65` (`0x0000000000000000000000000000000000000071` no-fallback / `EXTCODEHASH` fallback) + monotonic `singleNonces[msg.sender]` + `action` domain |
-| `DualPQHookeVerifier` | `consumeDualPQHashChain(...)` (`L181`) | Consumer (`msg.sender`-isolated) | None | Pinned `ML-DSA-65` $\wedge$ `SLH-DSA-128s` (`0x0000000000000000000000000000000000000071` / `0x0000000000000000000000000000000000000072` no-fallback) + `expectedPrevTip` ratchet + `action` domain |
-| **All Three Contracts** | *Admin withdraw / pause / proxy upgrade / key swap* | None (`0` functions) | None (`owner = address(0)`) | Immutable non-upgradeable bytecode; zero withdrawal path over `floorReserveBNB` or locked collateral |
+| `NeuroQuantumFlapVaultV3` | `receive()` (`L370`) | Permissionless | None | Warm $O(1)$ accumulator (`27,404 gas < 30k` Flap Rule 005); zero external calls |
+| `NeuroQuantumFlapVaultV3` | `bindToken(address)` (`L379`) | `bootstrapper` (one-time) | None post-init (`tokenBound` locks) | Operational token check; preloads Portal `sellTaxRate`/`buyTaxRate`; irreversible |
+| `NeuroQuantumFlapVaultV3` | `depositGasTank()` (`L413`) | Permissionless | None | Fills `gasTankWei` up to `0.05 BNB`; forwards overflow to `creditBank.depositFloorReserve()` |
+| `NeuroQuantumFlapVaultV3` | `onCreditBankEvent(...)` (`L430`) | `creditBank` only | None | Feeds brain (`evolveAndInferWithFloor`) and auto-opens CGDA on `sourceEngine == 4` |
+| `NeuroQuantumFlapVaultV3` | `syncTax()` (`L449`) | Permissionless | None | `_syncTaxWithReservedOutflow(0)` + 2-stage EMA update; $\ge 20\%$ forwarded to `creditBank` |
+| `NeuroQuantumFlapVaultV3` | `pokeOracle()` (`L455`) | Permissionless | None | Advances 2-stage EMA (`6`-`32` blk confirm, `<= 4` steps); pays `100%` actual bounded gas (`<= 0.0005 BNB`) from `gasTankWei` only on Stage 2 confirm + `dev >= 15%` + `20`-block cooldown |
+| `NeuroQuantumFlapVaultV3` | `pulseNeuralBurn(minOut, maxRounds)` (`L576`) | Permissionless | None | `1..4` rounds across Flap/V2/V3 from `gatlingReserveWei`; pre-tx `min(prevEma, preSpot)` floor; payout $\le \min(5\%\text{ tax}, 10\%\text{ strike}, 0.006\text{ BNB})$ |
+| `NeuroQuantumFlapVaultV3` | `pulseNeuralBurnPQ(...)` (`L594`) | Single-PQ (`ML-DSA-65`) | None | Bound to `ACTION_PULSE_BURN`, `singleNonces`, `deadline`; identical spend and slippage bounds |
+| `NeuroQuantumFlapVaultV3` | `openBurnAuction()` (`L736`) | Permissionless | None | Chamber 1 `auctionFreeWei` only (`[0.005, 0.25]` BNB) priced at pre-tx `prevEma`; single active auction guard |
+| `NeuroQuantumFlapVaultV3` | `recycleStaleAuction()` (`L746`) | Permissionless | None | After `STALE_AUCTION_BLOCKS = 400`; refunds `bnbPayout` to `auctionFreeWei`; reopens at `prevEma`; Chamber 4 payout `115%` (`<= 0.001 BNB`) |
+| `NeuroQuantumFlapVaultV3` | `fillBurnAuction(maxIn, recipient)` (`L772`) | Permissionless | None | Monotone Padé `[4/4]` $Q(b)$ + panic boost; safe `_burnTokens` enforcing `tokensBurnedDead >= req`; `_syncTaxWithReservedOutflow(bnbPaid)` |
+| `NeuroQuantumFlapVaultV3` | `flashFillBurnAuction(receiver, data)` (`L802`) | Permissionless | None | Zero-capital callback; enforces `(effDrop - defaultedDelta) >= requiredTokens` and `bal >= vaultBalBefore - bnbPayout` |
+| `SynapseFloorCreditBank` | `bindVaultAndToken(vault, token)` (`L164`) | `bootstrapper` (one-time) | None post-init (`bound` locks) | Verifies vault bytecode and operational token; preloads Portal `sellTaxRate`; irreversible |
+| `SynapseFloorCreditBank` | `receive()` (`L182`) / `depositFloorReserve()` (`L187`) | Permissionless | None | Monotonically increments `floorReserveBNB`; zero outflow |
+| `SynapseFloorCreditBank` | `ratchetObservedBurnTax(taxBps)` (`L192`) | `vault` only | None | Monotonic upward-only ratchet capped at `10000 bps` |
+| `SynapseFloorCreditBank` | `borrowBNB(collat, dur, ltv, pqHash)` (`L273`) | Permissionless | None | Mode A (`ltv == 0`, non-zero `pqHash`, `0` debt/min/fee, perpetual PQ lock); Modes B/C (`ltv <= effectiveLtvBps()`, `>= 0.001 BNB` principal, `0.5%` fee 80/20, `floorReserveBNB >= 5%` backing, brain signal only `>= 0.005 BNB` in `try/catch`) |
+| `SynapseFloorCreditBank` | `repayBNB(loanId)` (`L422`) | `loan.borrower` (Mode B only) | None | Reverts if `pqUnlockPubKeyHash` is non-zero; requires exact `debtBNB` before maturity |
+| `SynapseFloorCreditBank` | `repayBNBPQ(loanId, recipient, deadline, pk, sig)` (`L444`) | Any relayer with valid user `ML-DSA-65` sig | None | Modes A/C only; verifies `SYNAPSE_PQ3_USER_UNLOCK` via `verifyExternalMLDSA`; flips `active = false`; releases collateral to `recipient` |
+| `SynapseFloorCreditBank` | `defaultAndBurn(loanId)` (`L482`) | Permissionless (expired Modes B/C) | None | Reverts for Mode A (`debtBNB == 0`); burns 100% collateral; bounty $\le \min(10\%\text{ surplus}, 0.01\text{ BNB})$; enforces `floorAfter >= floorBefore` and `>= 5%` reserve ratio; `try/catch` companion hook |
+| `YulActorCriticBrain` | `bindVault(address)` (`L153`) | `bootstrapper` (one-time) | None post-init (`vaultBound` locks) | Irreversible binding to `NeuroQuantumFlapVaultV3`; zero privilege thereafter |
+| `YulActorCriticBrain` | `evolveAndInfer` (`L300`) / `evolveAndInferWithFloor` (`L308`) | Bound `vault` only | None | `MIN_EVOLVE_BLOCKS = 3`; dual-path EMA `±1024`; `sdiv` TD(0) on $h_{t-1}$; Actor anchor `±256`/`±192`; logs full `uint48 epoch` into `_replayRing[8]` |
+| `YulActorCriticBrain` | `evolveDeepWeightsPQ(...)` (`L667`) | Dual-PQ (`ML-DSA-65` $\wedge$ `SLH-DSA-128s`) | None | Box `[-8192, 8192]` + 5-rule benchmark + hash-chain tip + `ACTION_DEEP_WEIGHTS_UPGRADE`; resets `_hPrev = 0, lastV = 0` |
+| `DualPQHookeVerifier` | `consumeSingleMLDSA(...)` (`L181`) | Consumer (`msg.sender`-isolated) | None | Pinned `ML-DSA-65` + monotonic `singleNonces[msg.sender]` + `action` domain |
+| `DualPQHookeVerifier` | `consumeDualPQHashChain(...)` (`L195`) | Consumer (`msg.sender`-isolated) | None | Pinned `ML-DSA-65` $\wedge$ `SLH-DSA-128s` + `expectedPrevTip` ratchet + `action` domain |
+| `SynapseUISchema` | *All functions (`buildUISchema`, `resolveVenueAndPrice`, `computeOracleStep`, `buildPulsePreview`, `buildTelemetry`, etc.)* | Pure / view only | None | Stateless immutable companion; zero storage slots |
+| **All Five Contracts** | *Admin withdraw / pause / proxy upgrade / key swap* | None (`0` functions) | None (`owner = 0x0000000000000000000000000000000000000000`) | Immutable non-upgradeable bytecode; zero withdrawal path over `floorReserveBNB` or locked collateral |
 
 ---
 
-## 6. Inverse-MEV CGDA Burn Auction Engine
+## 6. Inverse-MEV CGDA, Zero-Capital Flash Dutch Burn Auctions, and Stale Recycling
 
-To avoid the $2\%\text{–}10\%$ sandwich leakage of public AMM buybacks (Section 1.1), Chamber 1 deploys an Inverse-MEV Continuous Gradual Dutch Auction (CGDA) [Frankie, Robinson, & White, 2022] with wei-monotone Padé `[4/4]` decay and permissionless stale-auction recovery.
+To eliminate the $2\%$ to $10\%$ sandwich leakage of public AMM buybacks (Section 1.1) and remove solver inventory barriers, Chamber 1 pairs a wei-monotone Padé `[4/4]` Continuous Gradual Dutch Auction (CGDA) [Frankie, Robinson, & White, 2022] with zero-capital flash execution (`flashFillBurnAuction`) and incentivized `400`-block stale recycling (`recycleStaleAuction`).
 
-### 6.1 Padé `[4/4]` Exponential Decay and Stale-Auction Recovery
+### 6.1 Padé `[4/4]` Exponential Decay
 
-When Chamber 1 opens a lot of $B_{\text{lot}} \in [0.005, 0.25]\text{ BNB}$ at block $b_0$, the required token burn quantity decays exponentially with elapsed blocks $\Delta b = b - b_0$ at rate $\lambda_t = \texttt{auctionDecayLambdaBps} / 10{,}000$:
+When Chamber 1 opens a lot of $B_{\text{lot}} \in [0.005, 0.25]\text{ BNB}$ at block $b_0$, the required token burn quantity decays exponentially with elapsed blocks $\Delta b = b - b_0$ at rate $\lambda_t = \texttt{auctionDecayLambdaBps} / 10{,}000$ (evaluated via `SynapseUISchema.computeRequiredAuctionTokens`, `contracts/lib/SynapseSchemaLib.sol:170`):
 
-$$Q(b) = \max\!\left(Q_{\min}^{\text{eff}},\; \left\lfloor Q_0 \cdot \widehat{\exp}_{[4/4]}(-\lambda_t \Delta b) \right\rfloor\right),$$
+$$Q(b) = \max\left(Q_{\min}^{\text{eff}},\; \left\lfloor Q_0 \cdot \widehat{\exp}_{[4/4]}(-\lambda_t \Delta b) \right\rfloor\right),$$
 
 where $Q_0 = \mu_0 \cdot B_{\text{lot}} / P_{\text{ref}}$ ($\mu_0 \in \{1.15, 1.30, 1.45\}$ adapted from `lastAuctionFillBlocks`) and $Q_{\min}^{\text{eff}}$ applies Coupling D's panic floor boost (up to $+20\%$ when `surgeAggressionBps > 15000`).
 
-`SynapseMathLib.expNegWad(xWad)` (`contracts/lib/SynapseMathLib.sol:22`) evaluates $e^{-x}$ using range reduction $x = k\ln 2 + r$ ($k = \lfloor x / \ln 2 \rfloor$, $r \in [0, \ln 2)$, returning $0$ for $k \ge 60$) and the diagonal Padé `[4/4]` rational approximant:
+`SynapseMathLib.expNegWad(xWad)` (`contracts/lib/SynapseMathLib.sol:20`) evaluates $e^{-x}$ using range reduction $x = k\ln 2 + r$ ($k = \lfloor x / \ln 2 \rfloor$, $r \in [0, \ln 2)$, returning `0` for $k \ge 60$) and the diagonal Padé `[4/4]` rational approximant:
 
 $$\begin{aligned}
 A(r) &= 1680 + 180 r^2 + r^4, \qquad B(r) = 840 r + 20 r^3, \\
@@ -450,19 +576,19 @@ R_{[4/4]}(r) &= \frac{A(r) - B(r)}{A(r) + B(r)} = \frac{1680 - 840 r + 180 r^2 -
 \widehat{\exp}_{[4/4]}(-x) &= \left\lfloor \mathrm{WAD} \cdot R_{[4/4]}(r) \right\rfloor \gg k.
 \end{aligned}$$
 
-Odd-degree diagonal approximants such as `[3/3]` approach $e^{-r}$ from below, causing a small ($0.78\text{ ppm}$) upward jump across octave boundaries $x = k\ln 2$. Choosing even degree `[4/4]` flips the remainder sign and eliminates seam inversions completely.
+Odd-degree diagonal approximants such as `[3/3]` approach $e^{-r}$ from below, introducing a $0.78\text{ ppm}$ upward jump across octave boundaries $x = k\ln 2$. Choosing even degree `[4/4]` flips the remainder sign and eliminates seam inversions.
 
 **Lemma 6.1 (Accuracy and Global Wei-by-Wei Monotonicity of `expNegWad`).** *For all $x \in [0, 60\ln 2)$, `expNegWad(x)` satisfies:*
 1. *(Precision):* $0 \le R_{[4/4]}(r) - e^{-r} \le 7.38 \times 10^{-10}$ on $[0, \ln 2)$, giving a maximum relative error of $1.475 \times 10^{-9} < 1.5 \times 10^{-9}$ across the non-underflowing domain.
 2. *(Global Wei-by-Wei Monotonicity):* *For every pair of unsigned integers $0 \le x_1 \le x_2 < 2^{256}$, including every octave seam $x_1 = k\ln 2 - 1\text{ wei},\; x_2 = k\ln 2$ ($k = 1, \dots, 59$), $\texttt{expNegWad}(x_2) \le \texttt{expNegWad}(x_1)$ holds with zero seam inversions.*
 
-*Proof.* On $r \in [0, \ln 2)$, $B(r) < 840(0.6932) + 20(0.6932)^3 < 589.0 < 1680 \le A(r)$, so $A(r) - B(r) > 0$ and $A(r) + B(r) > 0$. Differentiating $R_{[4/4]}(r) = (A - B)/(A + B)$ gives:
+*Proof.* On $r \in [0, \ln 2)$, $B(r) < 840(0.6932) + 20(0.6932)^3 < 589.0 < 1680 \le A(r)$, so $A(r) - B(r) > 0$ and $A(r) + B(r) > 0$. Differentiating $R_{[4/4]}(r) = (A - B)/(A + B)$ yields:
 
 $$\frac{d}{dr} R_{[4/4]}(r) = \frac{2\big(A'(r)B(r) - A(r)B'(r)\big)}{(A(r) + B(r))^2} = \frac{-2{,}822{,}400 + 100{,}800 r^2 - 2{,}160 r^4 + 40 r^6}{\big(1680 + 840 r + 180 r^2 + 20 r^3 + r^4\big)^2}.$$
 
-On $[0, \ln 2)$, $100{,}800 r^2 + 40 r^6 < 48{,}435 < 2{,}822{,}400$, so $\frac{d}{dr} R_{[4/4]}(r) < 0$ everywhere on each octave $[k\ln 2, (k+1)\ln 2)$. From Padé theory for $e^z$, the leading remainder of the diagonal $[m/m]$ approximant is $e^z - R_{[m/m]}(z) = (-1)^m \frac{(m!)^2}{(2m)!(2m+1)!} z^{2m+1} + O(z^{2m+2})$. Setting even degree $m = 4$ and $z = -r$ ($r > 0$) yields:
+On $[0, \ln 2)$, $100{,}800 r^2 + 40 r^6 < 48{,}435 < 2{,}822{,}400$, so $\frac{d}{dr} R_{[4/4]}(r) < 0$ everywhere on each octave $[k\ln 2, (k+1)\ln 2)$. For the even-degree Padé `[4/4]` approximant of $e^{-r}$ ($r > 0$), the leading remainder has coefficient $24^2 / (40{,}320 \cdot 362{,}880) = 1 / 25{,}401{,}600$:
 
-$$R_{[4/4]}(r) - e^{-r} \;=\; +\frac{(4!)^2}{8!\,9!}\, r^9 + O(r^{10}) \;=\; +\frac{r^9}{25{,}401{,}600} + O(r^{10}) \;>\; 0.$$
+$$R_{[4/4]}(r) - e^{-r} \;=\; +\frac{r^9}{25{,}401{,}600} + O(r^{10}) \;>\; 0.$$
 
 Because $R_{[4/4]}(r)$ approaches $e^{-r}$ strictly from above, evaluating at $r = \ln 2$ gives $R_{[4/4]}(\ln 2) \approx 0.5 + 7.3727 \times 10^{-10} > 0.5$, with maximum relative error $7.3727 \times 10^{-10} / 0.5 = 1.4745 \times 10^{-9} < 1.5 \times 10^{-9}$. At every octave seam $x = k\ln 2$ ($1 \le k \le 59$):
 
@@ -470,86 +596,112 @@ $$\texttt{expNegWad}(k\ln 2 - 1) \;=\; \left\lfloor \mathrm{WAD} \cdot R_{[4/4]}
 
 Combining strict interior decrease with non-increasing seam transitions and zero cutoff at $k \ge 60$ proves global monotonicity on $[0, 2^{256} - 1]$. $\square$
 
-If a sharp upward rally pushes spot price well above the pre-rally `emaPriceWei`, an open auction can hit $Q_{\min}^{\text{eff}}$ while remaining unprofitable to fill. Two permissionless functions resolve this without administrative intervention: `pokeOracle()` (`NeuroQuantumFlapVaultV2.sol:517`) advances the block-gated EMA oracle ($\pm 20\%$ spot clamp per block, i.e., $\le 5\%$ EMA change per block) independently of buybacks, and `recycleStaleAuction()` (`L833`) cancels any auction past its staleness horizon and returns `activeAuction.bnbPayout` cleanly to `auctionFreeWei` so a fresh lot can open at updated `emaPriceWei`.
+### 6.2 Standard Fill Alignment and Zero-Capital Flash Dutch Burn Auction (`flashFillBurnAuction`)
 
-### 6.2 Searcher Competition Equilibrium
+Standard `fillBurnAuction` (`NeuroQuantumFlapVaultV3.sol:772`) pulls tokens via `_pullAndBurnAuctionTokens` (`L887-L909`), handles fee-on-transfer gross-up inside `maxTokensIn`, burns the received tokens, and requires exact net circulating supply reduction `tokensBurnedDead >= req` (`L908`).
 
-Model $N \ge 2$ rational BSC searchers competing to invoke `fillBurnAuction`. Searcher $i$ sources $Q$ tokens at convex marginal BNB cost $c_i(Q)$ (via private inventory, PancakeSwap V2/V3/Infinity, Flap Portal, or CEX-DEX routing), paying gas $g_i$ and builder bid $u_i \ge 0$, with payoff $\Pi_i(b) = B_{\text{lot}} - c_i(Q(b)) - g_i - u_i$.
+To remove solver token-inventory barriers entirely, `flashFillBurnAuction(address receiver, bytes calldata data)` (`L802-L856`) advances `activeAuction.bnbPayout` directly into `IFlashBurnReceiver(receiver).onFlashBurnAuction{value: bnbPayout}(token, requiredTokens, bnbPayout, data)` (`L37-L40`) within a single atomic transaction:
 
-**Proposition 1 (Symmetric Bertrand Fill Equilibrium and Discretization Rent Bound).** *Under $N \ge 2$ symmetric rational searchers with convex efficient acquisition cost $c^*(Q)$ and gas cost $g^*$, the unique symmetric subgame-perfect equilibrium clears in the earliest block $b^*$ where $c^*(Q(b^*)) + g^* \le B_{\text{lot}} < c^*(Q(b^* - 1)) + g^*$. Excess searcher rent per lot is bounded by one block decay step:*
+1. **Pre-Callback State Clearing:** Under `nonReentrant` and `onlyBound`, checks that `receiver` is non-zero (distinct from `0x0000000000000000000000000000000000000000`), `activeAuction.active == true`, and `requiredTokens = requiredAuctionTokens() > 0`; clears `activeAuction.active = false` and `activeAuction.bnbPayout = 0` before any external call.
+2. **Reserved-Outflow Sync:** Calls `_syncTaxWithReservedOutflow(bnbPayout)` so pre-existing pending tax is accounted while excluding the outgoing `bnbPayout` from forced balance calculations.
+3. **Pre-Callback Snapshots:** Records four baseline readings:
+   - $S_{\text{eff}}^{(0)} = \texttt{effectiveCirculating()}$
+   - $T_{\text{vault}}^{(0)} = \texttt{balanceOf(vault)}$
+   - $V_{\text{bal}}^{(0)} = \texttt{address(vault).balance}$
+   - $D_{\text{burn}}^{(0)} = \texttt{creditBank.totalDefaultedTokensBurned()}$
+4. **Flash Callback Execution:** Transfers `bnbPayout` to `receiver` via `onFlashBurnAuction{value: bnbPayout}(token, requiredTokens, bnbPayout, data)`. Inside the callback, the solver buys tokens on any venue (Flap Portal, PancakeSwap V2/V3, aggregators, private RFQ), retains surplus BNB as profit, and either burns `>= requiredTokens` directly or transfers tokens back to `vault`.
+5. **Post-Callback Burn and Invariant Enforcement:** If `balanceOf(vault) > T_vault^(0)`, the vault burns the returned tokens via `_burnTokens`. It then computes:
+   $$\Delta S_{\text{raw}} = \max\left(0,\; S_{\text{eff}}^{(0)} - S_{\text{eff}}^{(1)}\right), \qquad \Delta D_{\text{burn}} = D_{\text{burn}}^{(1)} - D_{\text{burn}}^{(0)}, \qquad \Delta S_{\text{actual}} = \max\left(0,\; \Delta S_{\text{raw}} - \Delta D_{\text{burn}}\right),$$
+   and requires both $\Delta S_{\text{actual}} \ge \texttt{requiredTokens}$ (reverts `InsufficientFlashBurn` otherwise) and $\texttt{address(vault).balance} \ge V_{\text{bal}}^{(0)} - \texttt{bnbPayout}$ (reverts `VaultBalanceInvariantViolation` otherwise).
+6. **Coupling Finalization:** Increments `stats.totalFlashBurnAuctions`, invokes `_finalizeAuctionFill(startBlk, bnbPayout, actualBurned, floorBefore, 0)` (syncing any intra-tx tax generated by the solver's buyback, updating the EMA oracle, feeding reward into `YulActorCriticBrain`, and opening the next CGDA lot if reserves suffice), and emits `FlashBurnAuctionFilled`.
 
-$$\Pi^*_{\text{searcher}} \;\le\; B_{\text{lot}} \cdot \left(1 - e^{-\lambda_t}\right) \;\approx\; \lambda_t B_{\text{lot}} \qquad (\lambda_t = \texttt{auctionDecayLambdaBps} / 10{,}000 \in [0.15\%, 2.0\%]).$$
+**Proposition 6.1 (CEI Balance Conservation and Cross-Contract Burn Integrity of `flashFillBurnAuction`).** *For any adversarial `IFlashBurnReceiver` controlled by $\mathcal{A}_1$:*
+1. *(Zero Excess Vault Outflow):* *Net native BNB leaving `NeuroQuantumFlapVaultV3` during `flashFillBurnAuction` never exceeds the locked lot `bnbPayout`, preserving $\texttt{address(vault).balance} \ge B_{\text{accounted}}^{\text{vault}}$ across the transaction.*
+2. *(Anti-Credit-Stealing Supply Contraction):* *Because `defaultedDelta = creditBank.totalDefaultedTokensBurned() - defaultedBefore` is subtracted from `rawDrop`, a malicious callback that calls `creditBank.defaultAndBurn(expiredLoanId)` inside `onFlashBurnAuction` receives zero burn credit for third-party defaulted collateral. Every non-reverting flash fill guarantees at least `requiredTokens` of net new circulating supply destruction funded externally to Chamber 3, strictly lifting $P_{\text{floor}}$ whenever $B_{\text{total}} > 0$.*
+
+*Proof.* (1) Reentrancy into any vault state mutator is blocked by `_reentrancyLock == 2`; `activeAuction.active` and `activeAuction.bnbPayout` are zeroed prior to the callback; `_syncTaxWithReservedOutflow(bnbPayout)` ensures $V_{\text{bal}}^{(0)} - \texttt{bnbPayout} \ge B_{\text{accounted}}^{\text{vault}}$ immediately before the callback; and the post-callback check reverts unless $\texttt{address(vault).balance} \ge V_{\text{bal}}^{(0)} - \texttt{bnbPayout}$. (2) `SynapseFloorCreditBank.defaultAndBurn` increments `totalDefaultedTokensBurned` by the exact `effectiveCirculating()` reduction produced by burning defaulted collateral (`SynapseFloorCreditBank.sol:502`). Subtracting `defaultedDelta` from `effBefore - effAfter` removes any collateral burn triggered inside the callback, leaving only net new supply contraction $\Delta S_{\text{actual}} \ge Q(b) > 0$. Since Chamber 3 `floorReserveBNB` is untouched, $P'_{\text{floor}} = B_{\text{total}} / (S_{\text{circ}} - \Delta S_{\text{actual}}) > P_{\text{floor}}$ whenever $B_{\text{total}} > 0$. $\square$
+
+### 6.3 Incentivized Stale-Auction Recovery (`recycleStaleAuction`)
+
+If a sharp upward rally renders an open auction unprofitable even at $Q_{\min}^{\text{eff}}$, `recycleStaleAuction()` (`NeuroQuantumFlapVaultV3.sol:746-770`) allows any caller to reset the lot once `STALE_AUCTION_BLOCKS = 400` blocks have elapsed (`~3.0` minutes at `0.45 s`/block). It clears `activeAuction.active` and `bnbPayout`, returns `a.bnbPayout` to `auctionFreeWei`, sets `lastAuctionFillBlocks = 400`, syncs tax, snapshots `prevEma`, advances the two-stage EMA oracle, opens a fresh lot anchored at `prevEma`, and reimburses the caller strictly from Chamber 4 (`gasTankWei`) at `115%` of bounded gas up to `MAX_RECYCLE_REIMBURSE_WEI = 0.001 BNB` (`min(1.15 * (gasUsed + 55_000) * effGas, 0.001 BNB, gasTankWei)`). Because Chamber 3 is untouched, recycling never affects `floorReserveBNB` or $P_{\text{floor}}$.
+
+### 6.4 Searcher Competition Equilibrium
+
+Model $N \ge 2$ rational BSC solvers competing via `fillBurnAuction` or zero-capital `flashFillBurnAuction`. Solver $i$ sources $Q$ tokens at convex marginal BNB cost $c_i(Q)$ (via private inventory, PancakeSwap V2/V3/Infinity, Flap Portal, or CEX-DEX routing), paying gas $g_i$ and builder bid $u_i \ge 0$, with payoff $\Pi_i(b) = B_{\text{lot}} - c_i(Q(b)) - g_i - u_i$.
+
+**Proposition 1 (Symmetric Bertrand Fill Equilibrium and Discretization Rent Bound).** *Under $N \ge 2$ symmetric rational solvers with convex acquisition cost $c^*(Q)$ and gas cost $g^*$, the unique symmetric subgame-perfect equilibrium clears in the earliest block $b^*$ where $c^*(Q(b^*)) + g^* \le B_{\text{lot}} < c^*(Q(b^* - 1)) + g^*$. Excess solver rent per lot is bounded by one block decay step:*
+
+$$\Pi^*_{\text{solver}} \;\le\; B_{\text{lot}} \cdot \left(1 - e^{-\lambda_t}\right) \;\approx\; \lambda_t B_{\text{lot}} \qquad (\lambda_t = \texttt{auctionDecayLambdaBps} / 10{,}000 \in [0.15\%, 2.0\%]).$$
 
 *Proof.* Waiting past $b^*$ invites profitable single-block undercutting with $u_i = 0$ by any rival solver, collapsing equilibrium execution by backward induction to $b^*$. By convexity $c^*(e^{-\lambda_t} Q) \ge e^{-\lambda_t} c^*(Q)$ and $c^*(Q(b^* - 1)) + g^* > B_{\text{lot}}$, we obtain $B_{\text{lot}} - c^*(Q(b^*)) - g^* < B_{\text{lot}}(1 - e^{-\lambda_t})$. $\square$
 
-With BSC's $0.45\text{ s}$ block cadence and typical decay settings ($\lambda_t \in [0.15\%, 0.50\%]$ per block), single-block discretization rent stays within $0.15\%\text{–}0.50\%$, roughly an order of magnitude below $2\%\text{–}10\%$ AMM sandwich leakage, while shifting execution routing onto competing solvers and burning $100\%$ of delivered tokens atomically.
+With BSC's $0.45\text{ s}$ block interval and typical decay settings ($\lambda_t \in [0.15\%, 0.50\%]$ per block), single-block discretization rent stays within $0.15\%$ to $0.50\%$, roughly an order of magnitude below $2\%$ to $10\%$ AMM sandwich leakage. Zero-capital `flashFillBurnAuction` expands the active solver set $N$ by allowing capital-constrained arbitrageurs to bid competitively using only transaction gas.
 
 ---
 
 ## 7. Solvency, Monotonic Floor, and Autonomous Liveness Proofs
 
-To avoid circularity between Universal Solvency (Theorem 2) and Strict Monotonic Floor Invariance (Theorem 3), we prove both simultaneously by joint mathematical induction across all state transitions, accounting explicitly for native `burn()` priority, burn-transfer taxes ($\tau_{\text{burn}} \ge 0$), and surplus-funded default bounties.
+To avoid circularity between Universal Solvency (Theorem 2) and Strict Monotonic Floor Invariance (Theorem 3), we prove both simultaneously by joint induction across all V3 state transitions on `NeuroQuantumFlapVaultV3` and `SynapseFloorCreditBank`, accounting explicitly for zero-debt PQ Vault Locks, burn-transfer taxes ($\tau_{\text{burn}} \ge 0$), flash-burn fills, and surplus-funded default bounties.
 
-### 7.1 Accounting Definitions and Burn-Tax LTV Adjustment
+### 7.1 Dual-Contract Accounting Definitions and Burn-Tax LTV Adjustment
 
-Recall $S_{\text{circ}} = S_{\text{total}} - S_{\text{dead}} \ge S_{\min} = 10^{18}$, $B_{\text{total}} = B_{\text{free}} + D$, and $P_{\text{floor}} = B_{\text{total}} / S_{\text{circ}}$.
+Recall $S_{\text{circ}} = S_{\text{total}} - S_{\text{dead}} \ge S_{\min} = 10^{18}$, $B_{\text{total}} = B_{\text{free}} + D$ on `SynapseFloorCreditBank`, and $P_{\text{floor}} = B_{\text{total}} / S_{\text{circ}}$.
 
-When destroying tokens in `_burnTokens` (`NeuroQuantumFlapVaultV2.sol:385`), the vault first attempts `tryBurnNoCodeCheck(token, amt)` and measures actual `effectiveCirculating()` reduction. If `burn()` reduces `effectiveCirculating()` directly (whether by decrementing `totalSupply()` or transferring internally to `0x000000000000000000000000000000000000dEaD`), the vault records the net burned quantity and returns, avoiding double-deduction on tokens whose `burn()` transfers to the burn address without reducing `totalSupply()`. If `burn()` leaves `effectiveCirculating()` unchanged, the vault verifies its own balance delta before transferring only the unspent remainder to `0x000000000000000000000000000000000000dEaD`.
+When destroying tokens in `_burnTokens` (`NeuroQuantumFlapVaultV3.sol:1122` and `SynapseFloorCreditBank.sol:554`), both contracts attempt `tryBurnNoCodeCheck(token, amt)` first and measure actual `effectiveCirculating()` reduction. If `burn()` reduces `effectiveCirculating()` directly (by decrementing `totalSupply()` or transferring internally to `0x000000000000000000000000000000000000dEaD`), the contract records the net burned quantity and returns, avoiding double-deduction. If `burn()` leaves `effectiveCirculating()` unchanged, the contract checks its own balance delta before transferring only the unspent remainder to `0x000000000000000000000000000000000000dEaD`.
 
-At token binding (`bindToken`, `L485`), the vault preloads Flap Portal `sellTaxRate` and `buyTaxRate` into `observedBurnTaxBps` and `_observedBuyTaxBps` so Loan #1 enforces burn-tax-adjusted LTV immediately from genesis (and subsequent burns monotonically ratchet `observedBurnTaxBps` upward if a higher effective burn tax is observed). For both the multiplicative bound $\theta_{\text{eff}} = \theta(1 - \tau_{\text{burn}})$ and the stricter additive contract formula $\theta_{\text{eff}}^{\text{contract}} = \max(0, \theta - \tau_{\text{burn}}) \le \theta(1 - \tau_{\text{burn}})$:
+At one-time binding (`vault.bindToken` and `creditBank.bindVaultAndToken`), both contracts preload Flap Portal `sellTaxRate` into `observedBurnTaxBps`, and vault burns monotonically ratchet `creditBank.observedBurnTaxBps` upward via `ratchetObservedBurnTax` whenever higher effective burn tax is observed. `SynapseFloorCreditBank.effectiveLtvBps()` (`L234`) enforces:
 
-$$\theta_{\text{eff}}^{\text{contract}} \;\le\; \theta_{\text{eff}} \;\triangleq\; \min\!\left(\theta,\; \theta \cdot (1 - \tau_{\text{burn}})\right) \;\le\; 0.95\,(1 - \tau_{\text{burn}}).$$
-
-For buyback slippage protection inside `pulseNeuralBurn` (`L771–L787`), the reference price is pinned to `refPrice = min(emaPriceWei, preSpot)`, rejecting single-block front-run pumps with `SlippageViolation`. In `_quoteSpotPriceWei` (`L1422`) and `_detectGraduated` (`L1408`), graduated DEX queries enforce `pair == portalPool` whenever Flap Portal reports an official pool, and require `resWbnb >= MIN_FALLBACK_DEX_WBNB` on fallback reads to prevent dust pair spoofing.
+$$\theta_{\text{eff}}^{\text{contract}} = \min\left(\theta,\; \max(0,\; 1 - \tau_{\text{burn}} - 0.05)\right) \;\le\; \theta_{\text{eff}} \;\triangleq\; \theta(1 - \tau_{\text{burn}}) \;=\; 0.95\,(1 - \tau_{\text{burn}}).$$
 
 **Definition 7.1 (Joint Solvency-Floor Invariant $\mathcal{J}_k$).** *A state $\mathcal{S}_k$ satisfies $\mathcal{J}_k$ iff:*
-1. *(Burn-Tax-Adjusted Collateralization):* $\forall i \in \mathcal{I}_k,\; d_i \le \theta \cdot (1 - \tau_{\text{burn}}) \cdot c_i \cdot P_{\text{floor}}^{(k)}$,
+1. *(Burn-Tax-Adjusted Collateralization across All Positions):* $\forall i \in \mathcal{I}_k,\; d_i \le \theta \cdot (1 - \tau_{\text{burn}}) \cdot c_i \cdot P_{\text{floor}}^{(k)}$ (satisfied identically with $d_i = 0$ for Mode A zero-debt PQ Vault Locks),
 2. *(Custody and Supply Floor Guard):* $C_{\text{total}}^{(k)} = \sum_{i \in \mathcal{I}_k} c_i \le S_{\text{circ}}^{(k)} - S_{\min}$, and
 3. *(Monotonicity):* for $k \ge 1$, $P_{\text{floor}}^{(k)} \ge P_{\text{floor}}^{(k-1)}$.
 
 ### 7.2 Joint Induction Proof of Theorems 2 and 3
 
-**Lemma 7.1 (Solvency Consequence of $\mathcal{J}_k$).** *Whenever $\mathcal{S}_k$ satisfies Definition 7.1(1)–(2):*
+**Lemma 7.1 (Solvency Consequence of $\mathcal{J}_k$).** *Whenever $\mathcal{S}_k$ satisfies Definition 7.1(1)-(2):*
 
 $$D_k \;\le\; \theta(1 - \tau_{\text{burn}}) B_{\text{total}}^{(k)} \;\le\; \theta B_{\text{total}}^{(k)} \qquad \text{and} \qquad B_{\text{free}}^{(k)} \;\ge\; (1 - \theta) B_{\text{total}}^{(k)} = 0.05\, B_{\text{total}}^{(k)}.$$
 
-*Proof.* Summing clause (1) over $i \in \mathcal{I}_k$ and invoking $C_{\text{total}}^{(k)} \le S_{\text{circ}}^{(k)} - S_{\min} < S_{\text{circ}}^{(k)}$:
+*Proof.* Summing clause (1) over all active positions $i \in \mathcal{I}_k$ (both debt-bearing and zero-debt) and invoking $C_{\text{total}}^{(k)} \le S_{\text{circ}}^{(k)} - S_{\min} < S_{\text{circ}}^{(k)}$:
 
 $$D_k = \sum_{i \in \mathcal{I}_k} d_i \;\le\; \theta(1 - \tau_{\text{burn}}) P_{\text{floor}}^{(k)} C_{\text{total}}^{(k)} \;<\; \theta(1 - \tau_{\text{burn}}) \cdot \frac{B_{\text{total}}^{(k)}}{S_{\text{circ}}^{(k)}} \cdot S_{\text{circ}}^{(k)} \;\le\; \theta B_{\text{total}}^{(k)}.$$
 
 Substituting $B_{\text{free}}^{(k)} = B_{\text{total}}^{(k)} - D_k$ gives $B_{\text{free}}^{(k)} \ge (1 - \theta) B_{\text{total}}^{(k)} = 0.05\, B_{\text{total}}^{(k)}$. $\square$
 
-**Theorem 2 (Universal Solvency) and Theorem 3 (Strict Monotonic Floor Invariant).** *Starting from genesis $\mathcal{S}_0$ ($\mathcal{I}_0 = \emptyset$, $D_0 = 0$, $B_{\text{free}}^{(0)} \ge 0$, $S_{\text{circ}}^{(0)} > S_{\min}$), across every valid state transition $\mathcal{S}_k \to \mathcal{S}_{k+1}$: (T1) tax sync (`_syncTaxWithReservedOutflow`), (T2) `pulseNeuralBurn`, (T3) `fillBurnAuction` (and `recycleStaleAuction` / `pokeOracle`), (T4) `borrowBNB`, (T5) `repayBNB`, and (T6) `defaultAndBurn`, the joint invariant $\mathcal{J}_{k+1}$ holds unconditionally, including under non-zero burn taxes $\tau_{\text{burn}} \in [0, 1)$ and surplus-funded default bounties. Consequently:*
+**Theorem 2 (Universal Solvency) and Theorem 3 (Strict Monotonic Floor Invariant).** *Starting from genesis $\mathcal{S}_0$ ($\mathcal{I}_0 = \emptyset$, $D_0 = 0$, $B_{\text{free}}^{(0)} \ge 0$, $S_{\text{circ}}^{(0)} > S_{\min}$), across every valid V3 state transition $\mathcal{S}_k \to \mathcal{S}_{k+1}$: (T1) tax sync (`_syncTaxWithReservedOutflow` forwarding to `creditBank.depositFloorReserve`) or direct `depositFloorReserve()`, (T2) `pulseNeuralBurn` (Flap Curve, PancakeSwap V2, or PancakeSwap V3), (T3) `fillBurnAuction`, `flashFillBurnAuction`, `recycleStaleAuction`, and `pokeOracle`, (T4a) `borrowBNB` Mode A (zero-debt PQ Vault Lock), (T4b) `borrowBNB` Modes B and C (debt-bearing standard or PQ-locked loan with `grossPrincipal >= 0.001 BNB`), (T5) `repayBNB` and `repayBNBPQ`, and (T6) `defaultAndBurn`, the joint invariant $\mathcal{J}_{k+1}$ holds unconditionally, including under non-zero burn taxes $\tau_{\text{burn}} \in [0, 1)$ and surplus-funded default bounties. Consequently:*
 
-- *(Theorem 2, Universal Solvency):* *For all $k \ge 0$, $B_{\text{free}}^{(k)} \ge 0.05\, B_{\text{total}}^{(k)}$ (strictly $> 0$ whenever $B_{\text{total}}^{(k)} > 0$). Even if holders of $100\%$ of borrowable circulating supply ($S_{\text{circ}} - S_{\min}$) borrow simultaneously at maximum LTV, `floorReserveBNB` remains liquid and solvent.*
-- *(Theorem 3, Monotonic Floor):* *For all $k \ge 0$, $P_{\text{floor}}^{(k+1)} \ge P_{\text{floor}}^{(k)}$. Whenever $B_{\text{total}}^{(k)} > 0$ (and unconditionally on T1), strict inequality $P_{\text{floor}}^{(k+1)} > P_{\text{floor}}^{(k)}$ holds on every tax sync (T1), buyback-burn (T2), CGDA auction fill (T3), borrow origination (T4), and expiry default-burn (T6).*
+- *(Theorem 2, Universal Solvency):* *For all $k \ge 0$, $B_{\text{free}}^{(k)} \ge 0.05\, B_{\text{total}}^{(k)}$ (strictly $> 0$ whenever $B_{\text{total}}^{(k)} > 0$). Even if holders of $100\%$ of borrowable circulating supply ($S_{\text{circ}} - S_{\min}$) borrow simultaneously at maximum LTV (or mix Mode A PQ locks with Mode B/C loans), `SynapseFloorCreditBank.floorReserveBNB` remains liquid and solvent.*
+- *(Theorem 3, Monotonic Floor):* *For all $k \ge 0$, $P_{\text{floor}}^{(k+1)} \ge P_{\text{floor}}^{(k)}$. Whenever $B_{\text{total}}^{(k)} > 0$ (and unconditionally on T1), strict inequality $P_{\text{floor}}^{(k+1)} > P_{\text{floor}}^{(k)}$ holds on every tax sync (T1), buyback-burn (T2), CGDA standard or flash fill (T3), debt borrow origination (T4b), and expiry default-burn (T6).*
 
 *Proof (by induction on transition index $k$).*
 
 **Base Case ($k = 0$).** $\mathcal{I}_0 = \emptyset \implies D_0 = 0$, $C_{\text{total}}^{(0)} = 0 \le S_{\text{circ}}^{(0)} - S_{\min}$, and $B_{\text{free}}^{(0)} = B_{\text{total}}^{(0)} \ge 0.05\, B_{\text{total}}^{(0)}$.
 
-**Inductive Step ($k \to k+1$).** Assume $\mathcal{J}_k$ holds at $\mathcal{S}_k$. We check all six transitions:
+**Inductive Step ($k \to k+1$).** Assume $\mathcal{J}_k$ holds at $\mathcal{S}_k$. We check all seven transition classes:
 
-1. **(T1) Tax Sync ($\Delta B_{\text{tax}} > 0$):** By Section 3.2, $\Delta B_f = \Delta B_{\text{tax}} - \Delta B_{\text{gas}} - \Delta B_{\text{burn}} \ge 0.20\,\Delta B_{\text{tax}} > 0$ enters `floorReserveBNB`, with $D' = D$ and $S'_{\text{circ}} = S_{\text{circ}}$. Thus $P'_{\text{floor}} = P_{\text{floor}} + \Delta B_f / S_{\text{circ}} > P_{\text{floor}}$, preserving clauses (1) and (2).
-2. **(T2) `pulseNeuralBurn` ($\Delta B_p > 0$ from Chamber 2, burning $\Delta S > 0$ circulating tokens):** Chambers 2 and 4 are disjoint from `floorReserveBNB`, so $B'_{\text{free}} = B_{\text{free}}$ and $B'_{\text{total}} = B_{\text{total}}$, while $S'_{\text{circ}} = S_{\text{circ}} - \Delta S < S_{\text{circ}}$. Whenever $B_{\text{total}} > 0$, $P'_{\text{floor}} = B_{\text{total}} / (S_{\text{circ}} - \Delta S) > P_{\text{floor}}$, preserving clauses (1) and (2).
-3. **(T3) `fillBurnAuction` (and `recycleStaleAuction` / `pokeOracle`):** `recycleStaleAuction` moves `activeAuction.bnbPayout` to `auctionFreeWei` and `pokeOracle` updates `emaPriceWei` only ($P'_{\text{floor}} = P_{\text{floor}}$). `fillBurnAuction` pays $B_{\text{lot}}$ from Chamber 1 (guarded by `_syncTaxWithReservedOutflow(bnbPaid)`) and destroys $\Delta S > 0$ tokens, giving $B'_{\text{total}} = B_{\text{total}}$ and $S'_{\text{circ}} = S_{\text{circ}} - \Delta S$, so $P'_{\text{floor}} > P_{\text{floor}}$ whenever $B_{\text{total}} > 0$.
-4. **(T4) `borrowBNB` (actual received collateral $c_{\text{new}} > 0$, gross principal $d_{\text{new}} = \theta_{\text{eff}} c_{\text{new}} P_{\text{floor}} > 0$, origination fee $f = \phi d_{\text{new}}$):** Actual collateral is measured via balance delta, and custody checks enforce $C'_{\text{total}} = C_{\text{total}} + c_{\text{new}} \le S_{\text{circ}} - S_{\min}$ (clause 2). Fee split routes $f_{\text{gas}} = \min(0.20 f, B_{\text{gas}}^{\max} - B_{\text{gas}})$ to `gasTankWei` and retains $f_{\text{floor}} = f - f_{\text{gas}} \ge 0.80 f > 0$ in `floorReserveBNB`, so net BNB leaving `floorReserveBNB` is $d_{\text{new}} - f_{\text{floor}}$. Therefore $B'_{\text{free}} = B_{\text{free}} - d_{\text{new}} + f_{\text{floor}}$, $D' = D + d_{\text{new}}$, $B'_{\text{total}} = B_{\text{total}} + f_{\text{floor}} > B_{\text{total}}$, and:
+1. **(T1) Tax Sync or Direct Reserve Deposit ($\Delta B_f > 0$):** By Section 3.3, $\Delta B_f \ge 0.20\,\Delta B_{\text{tax}} > 0$ is forwarded into `creditBank.floorReserveBNB`, with $D' = D$ and $S'_{\text{circ}} = S_{\text{circ}}$. Thus $P'_{\text{floor}} = P_{\text{floor}} + \Delta B_f / S_{\text{circ}} > P_{\text{floor}}$, preserving clauses (1) and (2).
+2. **(T2) `pulseNeuralBurn` ($\Delta B_p > 0$ from vault Chamber 2 across Flap/V2/V3, burning $\Delta S > 0$ tokens):** Because Chamber 3 sits on `SynapseFloorCreditBank`, $B'_{\text{free}} = B_{\text{free}}$ and $B'_{\text{total}} = B_{\text{total}}$, while $S'_{\text{circ}} = S_{\text{circ}} - \Delta S < S_{\text{circ}}$. Whenever $B_{\text{total}} > 0$, $P'_{\text{floor}} = B_{\text{total}} / (S_{\text{circ}} - \Delta S) > P_{\text{floor}}$, preserving clauses (1) and (2).
+3. **(T3) `fillBurnAuction`, `flashFillBurnAuction`, `recycleStaleAuction`, and `pokeOracle`:** `recycleStaleAuction` and `pokeOracle` draw optional maintenance payouts strictly from vault Chamber 4 (`gasTankWei`), leaving Chamber 3 untouched ($P'_{\text{floor}} = P_{\text{floor}}$). Both `fillBurnAuction` (`tokensBurnedDead >= req`) and `flashFillBurnAuction` (by Proposition 6.1) pay from vault Chamber 1 and destroy $\Delta S > 0$ net circulating tokens outside Chamber 3, giving $B'_{\text{total}} = B_{\text{total}}$ and $S'_{\text{circ}} = S_{\text{circ}} - \Delta S$, so $P'_{\text{floor}} > P_{\text{floor}}$ whenever $B_{\text{total}} > 0$.
+4. **(T4a) `borrowBNB` Mode A (zero-debt PQ Vault Lock, $c_{\text{new}} > 0$, $d_{\text{new}} = 0$):** Collateral is measured by balance delta and bounded by $C'_{\text{total}} = C_{\text{total}} + c_{\text{new}} \le S_{\text{circ}} - S_{\min}$ (clause 2). Because $d_{\text{new}} = 0$ and zero BNB moves, $B'_{\text{free}} = B_{\text{free}}$, $D' = D$, $B'_{\text{total}} = B_{\text{total}}$, $P'_{\text{floor}} = P_{\text{floor}}$, and clause (1) holds trivially ($0 \le \theta(1 - \tau_{\text{burn}}) c_{\text{new}} P'_{\text{floor}}$).
+5. **(T4b) `borrowBNB` Modes B and C (debt-bearing loan, $c_{\text{new}} > 0$, user-selected $\theta_u \le \theta_{\text{eff}}^{\text{contract}}$, $d_{\text{new}} = \theta_u c_{\text{new}} P_{\text{floor}} \ge 0.001\text{ BNB}$, origination fee $f = \phi d_{\text{new}}$):** Custody enforces $C'_{\text{total}} = C_{\text{total}} + c_{\text{new}} \le S_{\text{circ}} - S_{\min}$. Fee splitting routes $f_{\text{gas}} = \min(0.20 f,\; \texttt{vault.gasTankRoom()})$ to vault Chamber 4 and keeps $f_{\text{floor}} = f - f_{\text{gas}} \ge 0.80 f > 0$ inside `floorReserveBNB`, so net BNB leaving `floorReserveBNB` is $d_{\text{new}} - f_{\text{floor}}$. Therefore $B'_{\text{free}} = B_{\text{free}} - d_{\text{new}} + f_{\text{floor}}$, $D' = D + d_{\text{new}}$, $B'_{\text{total}} = B_{\text{total}} + f_{\text{floor}} > B_{\text{total}}$, and:
    $$P'_{\text{floor}} = P_{\text{floor}} + \frac{f_{\text{floor}}}{S_{\text{circ}}} \;>\; P_{\text{floor}} \quad (\text{strict}).$$
-   For liquidity sufficiency under simultaneous borrowing, the inductive hypothesis and $d_{\text{new}} \le \theta(1 - \tau_{\text{burn}}) c_{\text{new}} P_{\text{floor}}$ give:
+   For liquidity sufficiency, the inductive hypothesis and $d_{\text{new}} \le \theta(1 - \tau_{\text{burn}}) c_{\text{new}} P_{\text{floor}}$ give:
    $$D' = D + d_{\text{new}} \;\le\; \theta(1 - \tau_{\text{burn}}) P_{\text{floor}}(C_{\text{total}} + c_{\text{new}}) \;<\; \theta P_{\text{floor}} S_{\text{circ}} = \theta B_{\text{total}} \;<\; \theta B'_{\text{total}}.$$
-   Thus $B'_{\text{free}} = B'_{\text{total}} - D' > 0.05\, B'_{\text{total}} > 0$, confirming $B_{\text{free}} \ge d_{\text{new}} - f_{\text{floor}}$ holds across all reachable states. Clause (1) holds for the new and existing loans since $P'_{\text{floor}} > P_{\text{floor}}$.
-5. **(T5) `repayBNB` (active loan $i \in \mathcal{I}$):** Repaying exact $d_i$ BNB gives $B'_{\text{free}} = B_{\text{free}} + d_i$, $D' = D - d_i$, $B'_{\text{total}} = B_{\text{total}}$, $S'_{\text{circ}} = S_{\text{circ}}$, and $C'_{\text{total}} = C_{\text{total}} - c_i \le S'_{\text{circ}} - S_{\min}$, leaving $P'_{\text{floor}} = P_{\text{floor}}$ and preserving clauses (1) and (2).
-6. **(T6) `defaultAndBurn` (expired loan $i \in \mathcal{I}$):** Destroying $c_i$ via `_burnTokens` yields effective supply reduction $c_i^{\text{eff}} = (1 - \tau_{\text{burn}}) c_i > 0$ and $S'_{\text{circ}} = S_{\text{circ}} - c_i^{\text{eff}} \ge S_{\min} > 0$. Define $\mathrm{Surplus}_i \triangleq c_i^{\text{eff}} P_{\text{floor}} - d_i$. By inductive clause (1), $d_i \le \theta c_i^{\text{eff}} P_{\text{floor}}$ with $\theta = 0.95$, so:
+   Thus $B'_{\text{free}} = B'_{\text{total}} - D' > 0.05\, B'_{\text{total}} > 0$, confirming both $B_{\text{free}} \ge d_{\text{new}} - f_{\text{floor}}$ and the explicit `MIN_RESERVE_RATIO_BPS = 500` check hold across all reachable states. Clause (1) holds for the new and existing positions since $P'_{\text{floor}} > P_{\text{floor}}$.
+6. **(T5) `repayBNB` and `repayBNBPQ` (active position $i \in \mathcal{I}$):** Returning exact $d_i$ BNB (with $d_i = 0$ for Mode A unlocks) gives $B'_{\text{free}} = B_{\text{free}} + d_i$, $D' = D - d_i$, $B'_{\text{total}} = B_{\text{total}}$, $S'_{\text{circ}} = S_{\text{circ}}$, and $C'_{\text{total}} = C_{\text{total}} - c_i \le S'_{\text{circ}} - S_{\min}$, leaving $P'_{\text{floor}} = P_{\text{floor}}$ and preserving clauses (1) and (2).
+7. **(T6) `defaultAndBurn` (expired debt-bearing loan $i \in \mathcal{I}$ with $d_i > 0$; Mode A reverts `ZeroDebtVaultCannotDefault`):** Burning $c_i$ via `_burnTokens` produces effective supply reduction $c_i^{\text{eff}} = (1 - \tau_{\text{burn}}) c_i > 0$ and $S'_{\text{circ}} = S_{\text{circ}} - c_i^{\text{eff}} \ge S_{\min} > 0$. Define $\mathrm{Surplus}_i \triangleq c_i^{\text{eff}} P_{\text{floor}} - d_i$. By inductive clause (1), $d_i \le \theta c_i^{\text{eff}} P_{\text{floor}}$ with $\theta = 0.95$, so:
    $$\mathrm{Surplus}_i \;\ge\; (1 - \theta)\, c_i^{\text{eff}} P_{\text{floor}} = 0.05\, c_i^{\text{eff}} P_{\text{floor}} \;>\; 0 \qquad (\forall B_{\text{total}} > 0).$$
-   Caller bounty $b_{\text{def}}$ satisfies $b_{\text{def}} \le \min(0.10\,\mathrm{Surplus}_i,\; 0.01\text{ BNB},\; B_{\text{free}})$ alongside an explicit floor non-decrease check, leaving retained net surplus $\ge 0.90\,\mathrm{Surplus}_i \ge 0.045\, c_i^{\text{eff}} P_{\text{floor}} > 0$. Setting $B'_{\text{free}} = B_{\text{free}} - b_{\text{def}}$, $D' = D - d_i$, $B'_{\text{total}} = B_{\text{total}} - d_i - b_{\text{def}}$, and $C'_{\text{total}} = C_{\text{total}} - c_i \le S'_{\text{circ}} - S_{\min}$ yields:
+   Caller bounty $b_{\text{def}}$ satisfies $b_{\text{def}} \le \min(0.10\,\mathrm{Surplus}_i,\; 0.01\text{ BNB},\; B_{\text{free}})$ together with explicit post-bounty checks on both `candFloor >= floorBefore` and `candReserve * 10000 >= candBacking * 500`, retaining net surplus $\ge 0.90\,\mathrm{Surplus}_i \ge 0.045\, c_i^{\text{eff}} P_{\text{floor}} > 0$. Setting $B'_{\text{free}} = B_{\text{free}} - b_{\text{def}}$, $D' = D - d_i$, $B'_{\text{total}} = B_{\text{total}} - d_i - b_{\text{def}}$, and $C'_{\text{total}} = C_{\text{total}} - c_i \le S'_{\text{circ}} - S_{\min}$ yields:
    $$P'_{\text{floor}} - P_{\text{floor}} = \frac{B_{\text{total}} - d_i - b_{\text{def}}}{S_{\text{circ}} - c_i^{\text{eff}}} - \frac{B_{\text{total}}}{S_{\text{circ}}} = \frac{c_i^{\text{eff}} P_{\text{floor}} - d_i - b_{\text{def}}}{S_{\text{circ}} - c_i^{\text{eff}}} \;\ge\; \frac{0.045\, c_i^{\text{eff}}}{S_{\text{circ}} - c_i^{\text{eff}}} P_{\text{floor}} \;>\; 0.$$
-   Clause (1) holds strictly for all remaining loans $j \in \mathcal{I} \setminus \{i\}$ because $P'_{\text{floor}} > P_{\text{floor}}$, which via Lemma 7.1 preserves $B'_{\text{free}} \ge 0.05\, B'_{\text{total}} > 0$ after paying $b_{\text{def}}$.
+   Clause (1) holds strictly for all remaining positions $j \in \mathcal{I} \setminus \{i\}$ because $P'_{\text{floor}} > P_{\text{floor}}$, preserving $B'_{\text{free}} \ge 0.05\, B'_{\text{total}} > 0$ via Lemma 7.1.
 
-By induction, $\mathcal{J}_k$ holds for all $k \ge 0$, establishing Theorems 2 and 3. $\square$
+By induction, $\mathcal{J}_k$ holds for all $k \ge 0$, proving Theorems 2 and 3. $\square$
 
-**Proposition 2.1 (Bank-Run Conservation Identity and Zero Bad Debt).** *Unlike exogenous-collateral money markets (where collateral liquidation slippage creates unbacked debt), `borrowBNB` is a self-collateralized, non-recourse cash exit against the vault's own reserve. Every collateralized token $c_i$ carries a proportional claim $c_i / S_{\text{circ}}$ on $B_{\text{total}}$ worth $c_i P_{\text{floor}}$, while borrowing advances at most $d_i \le 0.95\, c_i^{\text{eff}} P_{\text{floor}}$ in native BNB. On default, burning $c_i^{\text{eff}}$ cancels both the receivable $d_i$ in $D$ and the $c_i^{\text{eff}}$ supply claim in $S_{\text{circ}}$ simultaneously. Consequently, no bad-debt shortfall occurs at any default fraction, and the pure liquid cash ratio $B_{\text{free}} / S_{\text{circ}}$ for surviving token holders strictly rises after settlement.*
+**Proposition 2.1 (Bank-Run Conservation Identity and Zero Bad Debt).** *Unlike exogenous-collateral lending pools (where collateral liquidation slippage creates unbacked debt), `SynapseFloorCreditBank.borrowBNB` is a self-collateralized, non-recourse cash exit against the bank's own reserve. Every collateralized token $c_i$ carries a proportional claim $c_i / S_{\text{circ}}$ on $B_{\text{total}}$ worth $c_i P_{\text{floor}}$, while borrowing advances at most $d_i \le 0.95\, c_i^{\text{eff}} P_{\text{floor}}$ in native BNB. On default, burning $c_i^{\text{eff}}$ extinguishes both the receivable $d_i$ in $D$ and the $c_i^{\text{eff}}$ supply claim in $S_{\text{circ}}$ simultaneously. Zero bad-debt shortfall can occur at any default fraction, and the pure liquid cash ratio $B_{\text{free}} / S_{\text{circ}}$ for surviving token holders strictly rises after settlement.*
 
-To make this balance-sheet identity concrete, consider an initial vault with $B_{\text{free}} = 10.0000\text{ BNB}$, $D = 0$, $S_{\text{circ}} = 100$ tokens ($P_{\text{floor}} = 0.1000\text{ BNB/token}$, $\tau_{\text{burn}} = 0$, $\theta = 0.95$, $\phi = 0.005$ split $80\%$ floor / $20\%$ gas tank, and uncapped $10\%$ default surplus bounty $\beta_{\text{def}} = 0.10$). Note that $P_{\text{floor}}$ measures the vault's internal BNB reserve per circulating token, not a secondary-market trading price.
+To illustrate this identity concretely, consider an initial bank with $B_{\text{free}} = 10.0000\text{ BNB}$, $D = 0$, $S_{\text{circ}} = 100$ tokens ($P_{\text{floor}} = 0.1000\text{ BNB/token}$, $\tau_{\text{burn}} = 0$, $\theta = 0.95$, $\phi = 0.005$ split $80\%$ floor / $20\%$ gas tank, and uncapped $10\%$ default surplus bounty $\beta_{\text{def}} = 0.10$). Note that $P_{\text{floor}}$ measures the internal BNB reserve per circulating token, not a secondary-market trading price.
 
 | Scenario & Accounting Step | $B_{\text{free}}$ (Liquid BNB) | $D$ (Active Debt) | $B_{\text{total}}$ ($B_{\text{free}}+D$) | $S_{\text{circ}}$ (Tokens) | Liquid Cash/Token ($B_{\text{free}}/S_{\text{circ}}$) | Floor Ratio $P_{\text{floor}}$ |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -559,144 +711,142 @@ To make this balance-sheet identity concrete, consider an initial vault with $B_
 | **Case B.1 (99% Simultaneous Run)** ($c=99$, net out `9.357975`) | **`0.632620`** | `9.405000` | `10.037620` | `100` | `0.006326` | `0.100376` (`+0.376%`) |
 | **Case B.2 (All 99% Default & Burn)** (uncapped $10\%$ bounty `0.053224`) | **`0.579396`** | **`0.000000`** | **`0.579396`** | **`1`** | **`0.579396`** | **`0.579396` (`5.79×`)** |
 
-In Case B.1 (99% simultaneous borrowing), the vault disburses `9.357975 BNB` in cash while retaining `0.632620 BNB > 0.501881 BNB` (the 5% reserve bound). In Case B.2, burning the 99 defaulted tokens extinguishes all debt ($D = 0$) and leaves the lone surviving token backed by `0.579396 BNB` of liquid reserve (or `0.622620 BNB` if settled as a single loan hitting the `0.01 BNB` bounty cap). In the theoretical 100% limit ($S'_{\text{circ}} \to 0$), zero token claims remain while $\ge 0.50\text{ BNB}$ stays in the vault. $\square$
+In Case B.1, `SynapseFloorCreditBank` disburses `9.357975 BNB` in cash while holding `0.632620 BNB > 0.501881 BNB` (the 5% reserve bound). In Case B.2, burning the 99 defaulted tokens clears all debt ($D = 0$) and leaves the surviving token backed by `0.579396 BNB` of liquid cash (or `0.622620 BNB` if settled as a single loan hitting the `0.01 BNB` bounty cap). $\square$
 
 ### 7.3 Rounding Direction and Friction-Adjusted Cash Arbitrage
 
-**Remark 7.1 (Integer Rounding Safety).** Computing `grossPrincipal` via floor division (`(actualCollateral * floorBefore * effLtvBps) / (10_000 * 1e18)`) rounds downward in the vault's favor ($d_{\text{new}} \le \theta_{\text{eff}} c_{\text{new}} P_{\text{floor}}$), and computing `callerBountyWei` via floor division plus an explicit post-bounty floor check ensures integer truncation cannot erode $P_{\text{floor}}$.
+**Remark 7.1 (Integer Rounding Safety).** Computing `grossPrincipal` via floor division (`(actualCollateral * floorBefore * borrowLtvBps) / (10_000 * 1e18)`) rounds downward in the bank's favor, and computing `callerBountyWei` via floor division plus explicit post-bounty floor and reserve-ratio checks guarantees integer truncation cannot erode $P_{\text{floor}}$.
 
 **Corollary 7.1 (Oracle-Free Zero-Liquidation Property).** Because loan solvency relies solely on endogenous non-decreasing $P_{\text{floor}}$ rather than DEX spot prices, spot crashes and flash loans ($\mathcal{A}_1$) cannot trigger margin calls or cascading liquidations.
 
-**Corollary 7.2 (Friction-Adjusted Cash Arbitrage Inequality).** Floor arbitrage in `SYNAPSE-PQ27` does not sell tokens into a DEX and does not depend on DEX sell-side liquidity. The cash-exit cycle proceeds in four steps: (1) secondary spot price $P_{\text{spot}}$ trades below $P_{\text{floor}}$; (2) an arbitrageur buys $q_{\text{net}}$ delivered tokens on the DEX or Flap curve (creating upward buy pressure only) at all-in execution price $P_{\text{exec,buy}}^{\text{all-in}}$ (including AMM price impact and LP fees), buy tax $\tau_{\text{buy}} \ge 0$, and gas $g_{\text{arb}}$; (3) the arbitrageur locks $q_{\text{net}}$ in `borrowBNB` and receives $(1 - \phi_{\text{orig}}) \cdot \theta_{\text{eff}} \cdot P_{\text{floor}} \cdot q_{\text{net}}$ in real native BNB directly from `floorReserveBNB` (priced solely from endogenous $P_{\text{floor}}$); (4) the borrower either calls `repayBNB` if spot rises above $P_{\text{floor}}$ or allows maturity to lapse so `defaultAndBurn` burns $q_{\text{net}}$ and lifts $P_{\text{floor}}$.
-
-Incorporating AMM slippage inside $P_{\text{exec,buy}}^{\text{all-in}}$, buy tax $\tau_{\text{buy}}$, burn-transfer tax $\tau_{\text{burn}}$, origination fee $\phi_{\text{orig}} = 0.005$, and gas $g_{\text{arb}}$, atomic execution yields a positive net BNB cash surplus if and only if:
+**Corollary 7.2 (Friction-Adjusted Cash Arbitrage Inequality).** Floor arbitrage in SynapseQ V3 does not sell tokens into a DEX and does not depend on DEX sell-side liquidity. When secondary spot $P_{\text{spot}}$ trades below $P_{\text{floor}}$, an arbitrageur buys $q_{\text{net}}$ delivered tokens on Flap Portal or PancakeSwap V2/V3 at all-in execution price $P_{\text{exec,buy}}^{\text{all-in}}$ (including AMM price impact and LP fee), buy tax $\tau_{\text{buy}} \ge 0$, and gas $g_{\text{arb}}$, deposits $q_{\text{net}}$ into `creditBank.borrowBNB` at `borrowLtvBps = effectiveLtvBps()`, and receives $(1 - \phi_{\text{orig}}) \cdot \theta_{\text{eff}} \cdot P_{\text{floor}} \cdot q_{\text{net}}$ in native BNB directly from `floorReserveBNB`. Atomic execution yields positive net BNB cash surplus if and only if:
 
 $$P_{\text{exec,buy}}^{\text{all-in}}(1 + \tau_{\text{buy}}) + \frac{g_{\text{arb}}}{q_{\text{net}}} \;<\; (1 - \phi_{\text{orig}}) \cdot \theta_{\text{eff}} \cdot P_{\text{floor}} \;\approx\; 0.94525\,(1 - \tau_{\text{burn}})\, P_{\text{floor}},$$
 
-where for a multiplicative token-deduction buy tax ($q_{\text{net}} = (1 - \tau_{\text{buy}}) q_{\text{gross}}$), the exact left-hand multiplier is $(1 - \tau_{\text{buy}})^{-1} = 1 + \tau_{\text{buy}} + O(\tau_{\text{buy}}^2)$, and for an additive input surcharge it is exact $1 + \tau_{\text{buy}}$. Actual per-transaction arbitrage volume remains bounded by available AMM ask-side depth below that threshold (Section 9.2).
+where for a multiplicative token-deduction buy tax ($q_{\text{net}} = (1 - \tau_{\text{buy}}) q_{\text{gross}}$), the exact left-hand multiplier is $(1 - \tau_{\text{buy}})^{-1} = 1 + \tau_{\text{buy}} + O(\tau_{\text{buy}}^2)$, and for an additive input surcharge it is exact $1 + \tau_{\text{buy}}$. Actual per-transaction arbitrage capacity remains bounded by ask-side AMM liquidity below that threshold (Section 9.2).
 
 ### 7.4 Theorem 4: Autonomous Keeper Liveness and Gas-Griefing Bounds
 
-On `pulseNeuralBurn`, `_settleGasReimbursement` meters execution gas $G_{\text{exec}} = G_{\text{start}} - \texttt{gasleft()} + 65{,}000$ and settles reimbursement plus keeper bounty under the basefee-anchored cap (`SynapseMathLib.dynamicReimburseGasCap`, `contracts/lib/SynapseMathLib.sol:43`):
+Chamber 4 on `NeuroQuantumFlapVaultV3` funds three permissionless maintenance rails under the shared basefee-anchored cap (`SynapseMathLib.dynamicReimburseGasCap`, `contracts/lib/SynapseMathLib.sol:39`):
 
-$$\begin{aligned}
-p_{\text{cap}} &= \mathrm{clamp}\!\left(2 \cdot \texttt{block.basefee} + 0.05\text{ gwei},\; 0.12\text{ gwei},\; 20\text{ gwei}\right), \\
-p_{\text{eff}} &= \min\!\left(\texttt{tx.gasprice},\; p_{\text{cap}}\right), \\
-R_{\text{gas}} &= G_{\text{exec}} \cdot p_{\text{eff}}, \qquad B_{\text{bounty}} = \min\!\left(0.003\text{ BNB},\; \max\!\left(0.005 \cdot B_{\text{strike}},\; 0.25 \cdot R_{\text{gas}}\right)\right), \\
-\text{Payout} &= \min\!\left(B_{\text{gas}} + B_{\text{gatling}}^{\text{holdback}},\; 0.006\text{ BNB},\; 0.05\,(B_{\text{gatling}} + B_{\text{gas}}),\; 0.10\, B_{\text{strike}},\; R_{\text{gas}} + B_{\text{bounty}}\right).
-\end{aligned}$$
+$$p_{\text{cap}} = \mathrm{clamp}\left(2 \cdot \texttt{block.basefee} + 0.05\text{ gwei},\; 0.12\text{ gwei},\; 20\text{ gwei}\right), \qquad p_{\text{eff}} = \min\left(\texttt{tx.gasprice},\; p_{\text{cap}}\right).$$
 
-**Theorem 4 (Autonomous Liveness and Gas-Griefing Resistance).** *Under the basefee-anchored reimbursement cap, `previewPulsePayout` profit check, and minimum trigger `MIN_GATLING_TRIGGER_WEI = 0.003 BNB`:*
+| Maintenance Rail | Gas Overhead | Effective Multiplier / Bounty | Per-Call Hard Cap | Eligibility Gate & Funding Source |
+| :--- | ---: | :--- | :--- | :--- |
+| `pulseNeuralBurn` (`L576`) | `65,000` | $R_{\text{gas}} + \min(0.003,\; \max(0.005 B_{\text{strike}},\; 0.25 R_{\text{gas}}))$ | $\min(0.006\text{ BNB},\; 5\%\text{ avail tax},\; 10\% B_{\text{strike}})$ | `gatlingReserveWei >= 0.003 BNB`; draws `gasTankWei` first, bounded `gatlingReserveWei` holdback second |
+| `recycleStaleAuction` (`L746`) | `55,000` | $1.15 \cdot (G_{\text{used}} + 55{,}000) \cdot p_{\text{eff}}$ | `MAX_RECYCLE_REIMBURSE_WEI = 0.001 BNB` | `block.number >= startBlock + 400`; draws `gasTankWei` only |
+| `pokeOracle` (`L455`) | `45,000` | $1.00 \cdot (G_{\text{used}} + 45{,}000) \cdot p_{\text{eff}}$ (`100%` actual cost) | `MAX_POKE_REIMBURSE_WEI = 0.0005 BNB` | Stage 2 confirmation fired (`6`-`32` blk window), `\|spot - ema\| >= 15%`, `20`-block paid cooldown, `ema` changed; draws `gasTankWei` only |
 
-1. *(Incentive-Compatible Liveness):* *Whenever market gas price satisfies $p_{\text{mkt}} \le p_{\text{cap}}$ and the pulse budget covers $1.25\, R_{\text{gas}}$, any permissionless keeper executing `pulseNeuralBurn` earns expected net profit $\mathbb{E}[\Pi_{\text{keeper}}] = \text{Payout} - C_{\text{gas}} \ge 0.25\, C_{\text{gas}} > 0.15\, C_{\text{gas}} > 0$, sustaining autonomous operation without operator gas funding.*
-2. *(Gas-Price Griefing Unprofitability):* *If $\mathcal{A}_5$ submits `tx.gasprice` $= M \cdot p_{\text{cap}}$ ($M > 1$), its net profit satisfies $\Pi_{\mathcal{A}_5} \le G_{\text{exec}} p_{\text{cap}}(1 + \rho_{\text{eff}} - M) < 0$ for all $M > 1 + \rho_{\text{eff}}$ (where $\rho_{\text{eff}} = B_{\text{bounty}}/R_{\text{gas}}$ and total payout is capped at `0.006 BNB`). Minimum-work gating (`InsufficientGatlingAmmo`) rejects empty-work spam.*
-3. *(Reserve Isolation and Self-Financing):* *Payouts draw from `gasTankWei` first and bounded `gatlingReserveWei` holdback second, never decrementing `floorReserveBNB` (preserving Theorems 2 and 3). Steady-state Chamber 4 self-funding holds whenever $0.05\,\tau_{\text{flap}} V_{\text{trade}} + 0.001\, D_{\text{flow}} \ge \lambda_{\text{ops}} \cdot \mathbb{E}[\text{Payout}]$, with overflow above `0.05 BNB` flowing into `floorReserveBNB`.*
+**Theorem 4 (Autonomous Liveness and Gas-Griefing Resistance).** *Under the basefee-anchored cap $p_{\text{cap}}$, `SynapseUISchema.buildPulsePreview` (`previewPulsePayout`), and the three Chamber 4 maintenance rails:*
 
-*Proof.* Under $p_{\text{mkt}} \le p_{\text{cap}}$, $p_{\text{eff}} = p_{\text{mkt}}$ and $B_{\text{bounty}} \ge 0.25\, R_{\text{gas}}$ give $\text{Payout} \ge 1.25\, C_{\text{gas}} \ge 1.15\, C_{\text{gas}}$ (the `isProfitPositive` condition in `previewPulsePayout`). Under $\texttt{tx.gasprice} = M p_{\text{cap}}$, $p_{\text{eff}} = p_{\text{cap}}$ caps payout at $(1 + \rho_{\text{eff}}) G_{\text{exec}} p_{\text{cap}}$ while validator fees cost $M G_{\text{exec}} p_{\text{cap}}$, yielding strict loss for $M > 1 + \rho_{\text{eff}}$. Reserve isolation follows from `_settleGasReimbursement` touching only `gasTankWei` and `gatlingReserveWei`, with full accounting rollback if the recipient rejects BNB. $\square$
+1. *(Incentive-Compatible Liveness and Zero-Cost Stage 2 Confirmation):* *Whenever market gas price satisfies $p_{\text{mkt}} \le p_{\text{cap}}$ and Chamber 4 holds sufficient balance, permissionless callers earn expected net profit $\ge 0.25\, C_{\text{gas}}$ on `pulseNeuralBurn` (exceeding the $1.15\times$ `isProfitPositive` gate) and $\ge 0.15\, C_{\text{gas}}$ on `recycleStaleAuction()`, while Stage 2 `pokeOracle()` confirmations reimburse `100%` of bounded gas cost (eliminating caller gas outlay without creating a self-poking extraction margin).*
+2. *(Gas-Price Griefing Unprofitability):* *If $\mathcal{A}_5$ submits `tx.gasprice` $= M \cdot p_{\text{cap}}$ ($M > 1$), its net profit on any rail satisfies $\Pi_{\mathcal{A}_5} \le G_{\text{exec}} p_{\text{cap}}(1 + \rho_{\text{eff}} - M) < 0$ for all $M > 1 + \rho_{\text{eff}}$ ($\rho_{\text{eff}} = 0$ for `pokeOracle`, $\rho_{\text{eff}} = 0.15$ for `recycleStaleAuction`, and hard caps `0.0005` / `0.001` / `0.006` BNB). Minimum-work, Stage-2-only + `15%`-deviation + `20`-block cooldown, and `400`-block staleness gates reject empty-work spam.*
+3. *(Physical Floor Isolation and Self-Financing):* *Because `floorReserveBNB` resides on `SynapseFloorCreditBank`, no maintenance payout on `NeuroQuantumFlapVaultV3` can touch Chamber 3 reserves (preserving Theorems 2 and 3). Steady-state Chamber 4 self-funding holds whenever $0.05\,\tau_{\text{flap}} V_{\text{trade}} + 0.001\, D_{\text{flow}} \ge \lambda_{\text{ops}} \cdot \mathbb{E}[\text{Payout}]$, with overflow above `0.05 BNB` forwarded automatically to `creditBank.depositFloorReserve()`.*
+
+*Proof.* Under $p_{\text{mkt}} \le p_{\text{cap}}$, $p_{\text{eff}} = p_{\text{mkt}}$ yields $\text{Payout} \ge 1.25\, C_{\text{gas}}$ on funded pulses, $1.15\, C_{\text{gas}}$ on funded stale recycles, and $1.00\, C_{\text{gas}}$ on eligible Stage 2 oracle pokes. Under $\texttt{tx.gasprice} = M p_{\text{cap}}$, $p_{\text{eff}} = p_{\text{cap}}$ caps payout while validator fees cost $M G_{\text{exec}} p_{\text{cap}}$, giving strict loss for $M > 1 + \rho_{\text{eff}}$. Any failed native transfer rolls back `gasTankWei`, `gatlingReserveWei`, and stats identically (`_payoutReimbursement`, `NeuroQuantumFlapVaultV3.sol:1101`). $\square$
 
 ---
 
 ## 8. BSC Mainnet Fork Benchmarks, Property-Based Arithmetic Testing, and Deployment Analysis
 
-All metrics in this section come directly from three repository artifacts: live BSC Mainnet fork execution (`artifacts/bsc-fork-benchmark-report.json`, Fork Block `#142,582,112`), property-based 256-bit EVM arithmetic testing (`docs/formal-verification-metrics.json`, `286,736` randomized and boundary checks across 6 suites), and deterministic compilation records (`artifacts/reproducibility-manifest.json`), supplemented by live BSC Mainnet dependency checks at Block `#142,578,306` and steady-state keeper resource profiling.
+This document corresponds to the **Pre-deployment V3 build** of SynapseQ V3. All metrics below come directly from three synchronized V3 artifacts: live BSC Mainnet fork execution (`artifacts/bsc-fork-benchmark-report.json`, Fork Block `#142,603,219`, `12/12` suites PASS), property-based 256-bit arithmetic testing (`docs/formal-verification-metrics.json`, `434,610` individual assertions across `9` suites, `9/9` PASS), and deterministic Solidity `0.8.30` build records (`artifacts/reproducibility-manifest.json`, `allWithinEip170: true`, `allBytecodesReproduced: true`).
 
-### 8.1 BSC Mainnet Fork Gas and EIP-170 Bytecode Profile
+### 8.1 EIP-170 Bytecode Profile and BSC Mainnet Fork Gas Benchmarks
 
-All contracts are compiled with Solidity `v0.8.30+commit.73712a01` (`viaIR: false`, optimizer `enabled: true, runs: 200`, `evmVersion: cancun`) and benchmarked on an Anvil fork of BSC Mainnet (`chainId = 56`, Block `#142,582,112` via `https://bsc-dataseed1.binance.org`).
+All contracts compile with Solidity `v0.8.30+commit.73712a01` (`viaIR: false`, optimizer `enabled: true, runs: 200`, `evmVersion: cancun`) and are benchmarked on a local Anvil fork of BSC Mainnet (`chainId = 56`, Block `#142,603,219` via `https://bsc-dataseed1.binance.org`).
 
-**Table 4A: EIP-170 Bytecode Sizes (Limit: `24,576 B`)**
+**Table 4A: SynapseQ V3 EIP-170 Bytecode Sizes (Limit: `24,576 B`, `artifacts/reproducibility-manifest.json`)**
 
 | Contract / Library | Source File (Lines / Bytes) | Creation Bytes | Runtime Bytes | EIP-170 Usage | Headroom | Status |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- |
-| `NeuroQuantumFlapVaultV2` | `NeuroQuantumFlapVaultV2.sol` (`1,466 L` / `61,346 B`) | `29,777 B` | **`24,498 B`** | `99.68%` | `78 B` | PASS |
-| `YulActorCriticBrain` | `YulActorCriticBrain.sol` (`911 L` / `42,649 B`) | `12,371 B` | **`9,955 B`** | `40.51%` | `14,621 B` | PASS |
-| `DualPQHookeVerifier` | `DualPQHookeVerifier.sol` (`250 L` / `10,964 B`) | `5,816 B` | **`5,292 B`** | `21.53%` | `19,284 B` | PASS |
-| `SynapseUISchema` | `lib/SynapseSchemaLib.sol` (`46 L` / `2,442 B`) | `4,427 B` | **`4,399 B`** | `17.90%` | `20,177 B` | PASS |
-| `SynapseMathLib` | `lib/SynapseMathLib.sol` (`78 L` / `3,761 B`) | `135 B` | **`85 B`** | `0.35%` | `24,491 B` | PASS |
-| `BscPqcAndCas20Lib` | `lib/BscPqcAndCas20Lib.sol` (`161 L` / `6,657 B`) | `135 B` | **`85 B`** | `0.35%` | `24,491 B` | PASS |
+| `NeuroQuantumFlapVaultV3` | `NeuroQuantumFlapVaultV3.sol` (`1,315 L` / `51,154 B`) | `38,774 B` | **`21,228 B`** | `86.38%` | `3,348 B` | PASS |
+| `SynapseFloorCreditBank` | `SynapseFloorCreditBank.sol` (`621 L` / `24,896 B`) | `12,102 B` | **`11,714 B`** | `47.66%` | `12,862 B` | PASS |
+| `YulActorCriticBrain` | `YulActorCriticBrain.sol` (`1,076 L` / `47,621 B`) | `15,144 B` | **`12,728 B`** | `51.79%` | `11,848 B` | PASS |
+| `DualPQHookeVerifier` | `DualPQHookeVerifier.sol` (`274 L` / `11,858 B`) | `6,473 B` | **`5,928 B`** | `24.12%` | `18,648 B` | PASS |
+| `SynapseUISchema` | `lib/SynapseSchemaLib.sol` (`686 L` / `29,887 B`) | `16,233 B` | **`16,205 B`** | `65.94%` | `8,371 B` | PASS |
+| `SynapseMathLib` | `lib/SynapseMathLib.sol` (`98 L` / `4,251 B`) | `135 B` | **`85 B`** | `0.35%` | `24,491 B` | PASS |
+| `BscPqcAndCas20Lib` | `lib/BscPqcAndCas20Lib.sol` (`147 L` / `5,348 B`) | `135 B` | **`85 B`** | `0.35%` | `24,491 B` | PASS |
 
-Verified `YulActorCriticBrain` storage layout (`reproducibility-manifest.json`): `_w1 = 0..7`, `_b1 = 8`, `_w2 = 9..13`, `_b2 = 14`, `_hPrev = 15`, `_xEma = 16`, `_w2Anchor = 17..21`, `_b2Anchor = 22` (`brainStorageLayout.ok = true`).
+Verified `YulActorCriticBrain` storage layout (`reproducibility-manifest.json`, `brainStorageLayout.ok = true`): `_w1 = 0..7`, `_b1 = 8`, `_w2 = 9..13`, `_b2 = 14`, `_hPrev = 15`, `_xEma = 16`, `_w2Anchor = 17..21`, `_b2Anchor = 22`, followed by appended metadata in slot `23` and `_replayRing[0..7]` in slots `24..31`.
 
-**Table 4B: BSC Mainnet Fork Execution Gas Benchmarks (Block `#142,582,112`)**
+**Table 4B: BSC Mainnet Fork Execution Gas Benchmarks (Block `#142,603,219`, `artifacts/bsc-fork-benchmark-report.json`)**
 
 | Contract / Entrypoint | Measured Execution Path | Gas Used | Source Reference |
 | :--- | :--- | ---: | :--- |
-| `YulActorCriticBrain.inferPacked` | Pure Yul packed word forward pass (warm storage) | **`19,096`** | `YulActorCriticBrain.sol:208` |
-| `YulActorCriticBrain.infer` | Pure Yul `int16[8]` forward pass (warm / cold) | **`20,326`** / **`54,825`** | `YulActorCriticBrain.sol:203` |
-| `YulActorCriticBrain.evolveAndInfer` | Cooldown read-only fast path (EMA clamp, 0 SSTOREs) | **`60,899`** | `YulActorCriticBrain.sol:219` |
-| `YulActorCriticBrain.evolveAndInfer` | Full TD(0) evolve (warm in-tx / cold / first-tx init) | **`53,964`** / **`90,463`** / **`151,074`** | `YulActorCriticBrain.sol:219` |
-| `YulActorCriticBrain.evolveDeepWeightsPQ` | Pre-Hooke BSC `MlDsa65OptV4` + `GlauxSlhVerifier` + 5-rule gate | **`4,976,539`** | `YulActorCriticBrain.sol:501` |
-| `NeuroQuantumFlapVaultV2.receive()` | Flap Rule 005 warm tax receipt (`< 30,000` target) | **`27,404`** | `NeuroQuantumFlapVaultV2.sol:476` |
-| `NeuroQuantumFlapVaultV2.pulseNeuralBurn` | Inner BSC Flap bonding curve buy-burn + evolve + payout | **`782,708`** | `NeuroQuantumFlapVaultV2.sol:672` |
-| `NeuroQuantumFlapVaultV2.pulseNeuralBurn` | Graduated PancakeSwap V2 outer DEX buy-burn + payout | **`591,934`** | `NeuroQuantumFlapVaultV2.sol:672` |
-| `NeuroQuantumFlapVaultV2.pulseNeuralBurnPQ` | Pre-Hooke `ML-DSA-65` verified strike + inner pulse | **`4,168,139`** | `NeuroQuantumFlapVaultV2.sol:691` |
-| `NeuroQuantumFlapVaultV2.fillBurnAuction` | Padé `[4/4]` CGDA fill + reserved-outflow sync + atomic burn | **`367,879`** | `NeuroQuantumFlapVaultV2.sol:848` |
-| `NeuroQuantumFlapVaultV2.borrowBNB` | Dynamic burn-tax LTV credit + `0.5%` 80/20 fee split | **`392,921`** | `NeuroQuantumFlapVaultV2.sol:918` |
-| `NeuroQuantumFlapVaultV2.repayBNB` | Exact principal repayment + collateral release | **`65,984`** | `NeuroQuantumFlapVaultV2.sol:1002` |
-| `NeuroQuantumFlapVaultV2.defaultAndBurn` | Safe `_burnTokens` + bounded surplus bounty + floor jump | **`300,112`** | `NeuroQuantumFlapVaultV2.sol:1021` |
+| `YulActorCriticBrain.inferPacked` | Pure Yul packed word forward pass (warm storage) | **`19,140`** | `YulActorCriticBrain.sol:289` |
+| `YulActorCriticBrain.infer` | Pure Yul `int16[8]` forward pass (warm / cold) | **`20,326`** / **`54,825`** | `YulActorCriticBrain.sol:284` |
+| `YulActorCriticBrain.evolveAndInfer` | Cooldown fast path (EMA clamp, 0 SSTOREs) | **`61,227`** | `YulActorCriticBrain.sol:300` |
+| `YulActorCriticBrain.evolveAndInfer` | Full TD(0) evolve + regime classify + replay ring (warm / cold / first-tx) | **`83,907`** / **`120,406`** / **`181,017`** | `YulActorCriticBrain.sol:300` |
+| `YulActorCriticBrain.evolveDeepWeightsPQ` | Pre-Hooke `MlDsa65OptV4` + `GlauxSlhVerifier` + 5-rule gate | **`4,950,911`** | `YulActorCriticBrain.sol:667` |
+| `NeuroQuantumFlapVaultV3.receive()` | Flap Rule 005 warm tax receipt (`< 30,000` target) | **`27,404`** | `NeuroQuantumFlapVaultV3.sol:370` |
+| `NeuroQuantumFlapVaultV3.pokeOracle` | Two-stage EMA Stage 1 stamp / Stage 2 catch-up + Chamber 4 reimbursement | **`80,809`** / **`100,177`** | `NeuroQuantumFlapVaultV3.sol:455` |
+| `NeuroQuantumFlapVaultV3.pulseNeuralBurn` | Inner Flap bonding curve (3 rounds) buy-burn + evolve + payout | **`903,007`** | `NeuroQuantumFlapVaultV3.sol:576` |
+| `NeuroQuantumFlapVaultV3.pulseNeuralBurn` | Graduated PancakeSwap V2 outer DEX buy-burn + payout | **`701,994`** | `NeuroQuantumFlapVaultV3.sol:576` |
+| `NeuroQuantumFlapVaultV3.pulseNeuralBurn` | Graduated PancakeSwap V3 (`exactInputSingle` + WBNB unwrap) buy-burn | **`880,531`** | `NeuroQuantumFlapVaultV3.sol:576` |
+| `NeuroQuantumFlapVaultV3.pulseNeuralBurnPQ` | Pre-Hooke `ML-DSA-65` verified strike + pulse | **`4,217,364`** | `NeuroQuantumFlapVaultV3.sol:594` |
+| `NeuroQuantumFlapVaultV3.fillBurnAuction` | Padé `[4/4]` CGDA fill + reserved-outflow sync + atomic burn | **`408,088`** | `NeuroQuantumFlapVaultV3.sol:772` |
+| `NeuroQuantumFlapVaultV3.flashFillBurnAuction` | Zero-capital flash callback + `defaultedDelta` check + burn | **`509,118`** | `NeuroQuantumFlapVaultV3.sol:802` |
+| `NeuroQuantumFlapVaultV3.recycleStaleAuction` | `400`-block stale reset + fresh lot open + Chamber 4 payout | **`140,502`** | `NeuroQuantumFlapVaultV3.sol:746` |
+| `SynapseFloorCreditBank.borrowBNB` | Dynamic burn-tax LTV loan (`>= 0.001 BNB`) + `0.5%` 80/20 fee split | **`468,361`** | `SynapseFloorCreditBank.sol:273` |
+| `SynapseFloorCreditBank.repayBNB` | Mode B standard principal repayment + collateral release | **`67,615`** | `SynapseFloorCreditBank.sol:422` |
+| `SynapseFloorCreditBank.repayBNBPQ` | Pre-Hooke `ML-DSA-65` unlock (Mode A zero-debt / Mode C debt-bearing) | **`3,722,834`** / **`3,715,060`** | `SynapseFloorCreditBank.sol:444` |
+| `SynapseFloorCreditBank.defaultAndBurn` | Expired Mode B/C burn + surplus bounty + floor monotonicity | **`307,828`** | `SynapseFloorCreditBank.sol:482` |
 
-When BSC BEP-736 activates native precompiles `0x0000000000000000000000000000000000000071` and `0x0000000000000000000000000000000000000072`, `test2_hookeAutoUpgrade` verifies automatic cutover without admin action and immediate reversion on canonical `0` returns.
+### 8.2 Mainnet Fork Integration, Multi-Engine Fuzzing, and Adversarial Regression Suite (`12/12` PASS)
 
-### 8.2 Mainnet Fork Integration, Multi-Engine Fuzzing, and Adversarial Regression Suite
+All `12` BSC Mainnet fork integration suites and all `18` security invariant checks passed at Block `#142,603,219` (`artifacts/bsc-fork-benchmark-report.json`). We distinguish live pre-existing BSC Mainnet contracts from synthetic pools created strictly inside the local Anvil fork:
 
-All 10 BSC Mainnet fork integration suites passed (`artifacts/bsc-fork-benchmark-report.json`). We separate tests executed against pre-existing BSC Mainnet contracts from synthetic pairs created inside the local Anvil fork:
+**Table 5A: BSC Mainnet Fork Integration Suite Summary (Block `#142,603,219`, `12/12` PASS)**
 
-1. **Existing Mainnet Flap Token vs. Fork-Created Synthetic PancakeSwap V2 Pair:** Inner bonding-curve buyback-and-burn (`test4_flapAndPancake`) executed directly against an existing live BSC Mainnet Flap token at `0xF0aCe9fc82Ee1C6d792af01D064C0EE0DFc27777` (observed Portal spot price `37,553,126,869 wei`). To test post-graduation outer DEX routing end-to-end, the same fork harness invoked `createPair` on the forked mainnet `PancakeFactory` (`0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73`) to deploy a synthetic test pair (`0xD1cBd7358aa7C516a782C9276640F8ABFc5D2AeA`) for a mock graduated token inside the local Anvil fork (`0xD1cBd7358aa7C516a782C9276640F8ABFc5D2AeA` does not exist on live BSC Mainnet). Under simulated crash shock (`test7_closedLoopCoupling`), the neural controller raised `surgeAggressionBps` dynamically to `22,797 bps` (`2.28×`).
-2. **Permissionless Keeper Net Return (`test8_zeroNetCostKeeper`):** Across 10 consecutive fork pulses, an unprivileged keeper seeded with `0.0020000000 BNB` finished at `0.0076199938 BNB`, earning `+0.0056199938 BNB` net of gas without operator funding.
-3. **60-Round Randomized Multi-Engine Fuzzing (`test9_fuzzInvariants`):** Across 60 randomized mixed actions (`6` tax syncs, `6` pulses, `2` CGDA fills, `7` borrows, `4` repays, `2` default-burns, and `23` dump/pump shocks), zero solvency or floor-monotonicity violations occurred; $P_{\text{floor}}$ increased `+22.34%` (`1,880,869,054` to `2,301,012,109 wei`), `YulActorCriticBrain` reached `epoch = 37`, and `122,529,994.083018` tokens were burned.
+| # | Fork Suite (`scripts/test-bsc-fork.mjs`) | Measured Fork Outcome | Status |
+| :---: | :--- | :--- | :--- |
+| 1 | `test1_realBscPQ` | Live mainnet `MlDsa65OptV4` and `GlauxSlhVerifier` verified Dual-PQ + Single-PQ signatures; fork verifier deployed at `0x758F7Ca59e79b2Dc7B78F7621fa477334211C6F1` (fork-only address) | PASS |
+| 2 | `test2_hookeAutoUpgrade` | Automatic cutover to BEP-736 native `0x0000000000000000000000000000000000000071` and `0x0000000000000000000000000000000000000072` with zero admin action; canonical `0` return reverts with no fallback | PASS |
+| 3 | `test3_yulBrain` | Packed Yul inference (`19,140` warm gas), TD(0) evolution, Dual-PQ 5-rule upgrade, `currentRegimeTelemetry()`, and `getReplayHistory()` (`replayCursor = 2`, full `uint48 epoch`) | PASS |
+| 4 | `test4_flapV2AndV3` | Inner curve buyback executed directly against existing live BSC Mainnet Flap token `0xF0aCe9fc82Ee1C6d792af01D064C0EE0DFc27777` (Portal spot `43,427,125,869 wei`), buying and burning **`430,597.81` tokens**. Outer graduation routing tested on local Anvil fork-created synthetic PancakeSwap V2 pair (`0xD0a92078D4E8641Bc5a8E25Bc6E780f5C7C1920e`) and fork-created synthetic PancakeSwap V3 pool (`0x17ecF5f4F8637181dDB28Aa0294239C3b9Ce2EF3`, quoted spot `49,999,999,999 wei`); neither synthetic pool exists on live BSC Mainnet | PASS |
+| 5 | `test5_cgdaFlashAndRecycle` | Standard `fillBurnAuction` (`408,088 gas`), zero-capital `flashFillBurnAuction` (`509,118 gas`, arbitrageur net profit **`+0.004510848 BNB`** with zero initial token inventory), and `400`-block `recycleStaleAuction` (`140,502 gas`, keeper net profit **`+0.000004457172 BNB`**) | PASS |
+| 6 | `test6_creditBankAndPqLock` | Standalone `SynapseFloorCreditBank` Mode A zero-debt PQ Vault Lock (zero min threshold, ECDSA `repayBNB` and `defaultAndBurn` blocked, recovered via `repayBNBPQ`), Mode B standard loan, Mode C PQ-locked loan + permissionless expiry `defaultAndBurn` | PASS |
+| 7 | `test7_twoStageEmaAndCoupling` | Single-block `+100%` sandwich blocked; sustained `+63.62%` rally tracked via Stage 1 (`80,809 gas`) and Stage 2 (`100,177 gas`) `pokeOracle()`; crash shock escalated `surgeAggressionBps` to **`21,716 bps`** (`2.17×`) | PASS |
+| 8 | `test8_zeroNetCostKeeper` | Across 10 consecutive fork pulses, unprivileged keeper grew balance from `0.0020000000 BNB` to `0.0069508956 BNB` (**`+0.0049508956 BNB`** net profit after gas) with zero operator funding | PASS |
+| 9 | `test9_fuzzInvariants` | 60-round 9-engine randomized fuzz (`7` tax syncs, `8` pulses, `1` CGDA fill, `2` flash burns, `8` borrows, `9` PQ locks, `1` repay, `5` default-burns, `10` dump/pump shocks): **`0` violations**, $P_{\text{floor}}$ rose **`+17.09%`** (`3,225,797,970` to `3,777,132,981 wei`), `brainEpoch = 44`, **`159,169,184.88`** tokens burned | PASS |
+| 10 | `test10_mathAndBounds` | 240-epoch Actor anti-saturation (`maxMevSlipBps = 193 bps << 1200`), Padé `[4/4]` `LN2` seam monotonicity, `sdiv` zero-bias, dust pair rejection, return-bomb and non-canonical bool guards, `type(uint256).max` overflow checks | PASS |
+| 11 | `test11_taxLtvAndBurnToDead` | Cross-contract `ratchetObservedBurnTax` dynamic LTV tightening under burn tax and zero double-deduction on `burn()`-to-`DEAD` tokens without `totalSupply()` drop | PASS |
+| 12 | `test12_flashBurnAdversarial` | Malicious `IFlashBurnReceiver` under-burn theft, vault BNB siphoning, and cross-contract `creditBank.defaultAndBurn` burn-credit stealing all reverted cleanly | PASS |
 
-**Table 5: Adversarial Edge-Case and Regression Verification on BSC Mainnet Fork (18/18 PASS)**
+### 8.3 Property-Based 256-Bit Arithmetic and Randomized Invariant Testing (`434,610` Checks)
 
-| # | Adversarial Scenario Tested on BSC Mainnet Fork | Observed Fork Result | Status |
-| :--- | :--- | :--- | :--- |
-| 1 | CEI in-flight BNB outflow double-counting during `_syncTaxWithReservedOutflow` | `0 wei` accounting inflation | PASS |
-| 2 | Rapid upward price trend oracle staleness (`pokeOracle`) and stale auction recycle (`recycleStaleAuction`) | Oracle converged; locked lot returned cleanly to `auctionFreeWei` | PASS |
-| 3 | Post-swap TD(0) evolution cadence fed strictly with realized burn reward | Exactly one evolution step per strike | PASS |
-| 4 | 240 consecutive extreme-reward online epochs (Actor anti-saturation test) | Peak MEV slippage **`193 bps`** ($\ll 1200\text{ bps}$ ceiling) | PASS |
-| 5 | Dust PancakeSwap V2 pair creation attempting spoofed early graduation | Spoofed pair ignored; bonding-curve routing preserved | PASS |
-| 6 | Cooldown fast-path single-block flash-loan spike (`inferSmoothed` / fast path) | Read-only EMA + `±1024` step clamp enforced | PASS |
-| 7 | Odd-symmetric `sdiv` zero-bias check ($f(-v) = -f(v)$) | Zero asymmetric negative drift | PASS |
-| 8 | Full-rank 5-rule / 4-scenario anti-regression gate spanning distinct `x[4]` | Defective weight candidate rejected (`BenchmarkRegressionFailed`) | PASS |
-| 9 | Cross-action single-PQ signature replay attempt on `consumeSingleMLDSA` | Rejected via `SYNAPSE_PQ27_SINGLE_OP` action domain | PASS |
-| 10 | Padé `[4/4]` monotonicity across `LN2 - 1` / `LN2` octave seam | Monotone non-increasing (`500000000737272257 >= 5e17`) | PASS |
-| 11 | ERC-20 return-bomb and non-canonical `bool = 2` return value handling | Safely bounded and rejected in `BscPqcAndCas20Lib` | PASS |
-| 12 | `10%` burn-tax token dynamic LTV tightening (`8500 bps`) and default-burn | Floor strictly monotonic under `10%` burn tax | PASS |
-| 13 | Deep weight upgrade (`evolveDeepWeightsPQ`) stale Critic `lastV` reset | `_hPrev = 0` and `lastVQ12 = 0` atomically reset | PASS |
-| 14 | `type(uint256).max` overflow fuzz on `expNegWad` and `dynamicReimburseGasCap` | `0` overflows; clean saturation to `0` and `20 gwei` | PASS |
-| 15 | Token whose `burn()` transfers to `DEAD` without decrementing `totalSupply()` | `_burnTokens` measures `effectiveCirculating()`; zero double-deduct | PASS |
-| 16 | Single-block `+45%` front-run sandwich pump before `pulseNeuralBurn` | Reverted `SlippageViolation` via `min(emaPriceWei, preSpot)` | PASS |
-| 17 | `bindToken` preloading Flap Portal `sellTaxRate` prior to Loan #1 | Safe burn-tax LTV enforced immediately on Loan #1 | PASS |
-| 18 | Spoofed non-canonical pair vs. Flap Portal `expectedPool` in `_quoteSpotPriceWei` | Non-matching pair rejected (`price = 0`) | PASS |
+To test the exact Solidity `0.8.30` and Yul fixed-point arithmetic over larger state spaces than an EVM fork executes in seconds, `scripts/verify-math-invariants.mjs` runs deterministic 256-bit `BigInt` property-based 256-bit arithmetic testing (recorded in `docs/formal-verification-metrics.json`, Node `v23.11.1`, SplitMix64 seed `20270517`, elapsed `8,980 ms`). This suite is randomized and boundary property testing, not machine-checked verification in a proof assistant such as Coq or Lean. All `9` suites passed across **`434,610` individual assertions** with zero violations.
 
-### 8.3 Property-Based 256-Bit Arithmetic and Randomized Invariant Testing (`286,736` Checks)
-
-To stress-test the exact Solidity `0.8.30` and Yul fixed-point arithmetic over larger state spaces than an EVM fork allows in seconds, we executed an independent 256-bit `BigInt` property-based test suite (`scripts/verify-math-invariants.mjs`, recorded in `docs/formal-verification-metrics.json`, Node `v23.11.1`, deterministic SplitMix64 seed `20270517`, elapsed `7,742 ms`). This suite is randomized and boundary property testing, not machine-checked formal verification in a proof assistant such as Coq or Lean. All 6 suites passed across **`286,736` individual assertions** with zero violations.
-
-**Table 6: Property-Based 256-Bit Arithmetic and Stress Testing Results (`286,736` Assertions, 6/6 PASS)**
+**Table 5B: V3 Property-Based 256-Bit Arithmetic Test Results (`434,610` Assertions, `9/9` PASS)**
 
 | Suite & Property | Sample Space | Observed Results | Status |
 | :--- | :--- | :--- | :--- |
-| **Suite 1: Padé `[4/4]` Decay** (Lemma 6.1) | `24,129` checks: all `59` $k\ln 2$ seams + $k=60$ + `12,000` random points + `{0, 1, 2^255, 2^256-1}` | `0` seam inversions; `0` adjacent 1-wei inversions; `k=1` gap `+737,272,257 wei` (vs. odd-degree `[3/3]` inversion `-388,490,198,759 wei`); max relative error **`1.474545 × 10^-9`** ($< 1.5 \times 10^{-9}$) | PASS |
-| **Suite 2: `sdiv` Bias & Anti-Saturation** (Theorem 1(b)) | `170,000` checks: `20,000`-round Monte Carlo (`÷65536`, `÷4096`, `÷128`) + 20k-round full-brain noise + `5,000`-epoch `+4096`/`-4096` stress | `0` odd-symmetry violations; `sar - sdiv = -0.50455/round` (**`z = -142.71σ`**); 20k-round full-brain mean $V$: `sar` drifts to **`-676.94 Q12`** vs. `sdiv` **`+11.99 Q12`** (fixed point `0`). Over `5,000` epochs of `+4096` max reward: `maxActorWeightDrift = 256`, `maxActorBiasDrift = 83 <= 192`, `0` bound violations, max positive-reward slippage `875 bps` (mixed final `285 bps`, MEV final `100 bps`; never reaches `1200 bps`) | PASS |
-| **Suite 3: Bank-Run & Default Conservation** (Theorems 2–3, Prop. 2.1) | `66,049` checks: **`1,600` scenarios** (`1,000` multiplicative + `600` contract additive LTV), `tau_burn ∈ {0..1000} bps`, defaults `{10, 50, 99, 100}%`, `22,229` loans, `14,326` defaults | `0` bad-debt events; `0` floor monotonicity violations; `0` strict $B_{\text{free}}/S_{\text{circ}}$ rise violations; min $B_{\text{free}}/B_{\text{total}}$ = **`5.189%`** (contract additive) / **`5.193%`** (multiplicative); min 100%-default residual **`5.001%`** / **`5.009%`** ($\ge 4.5\%$; uncapped 50-chunk ODE diagnostic yields `3.284%`, illustrating why the `0.01 BNB` bounty cap holds $\ge 4.5\%$ under heavy fragmentation) | PASS |
-| **Suite 4: Friction-Adjusted Arbitrage** (Corollary 7.2) | `414` checks: all `6` pairs $(\tau_{\text{buy}} \in \{3\%, 5\%\}) \times (\tau_{\text{burn}} \in \{0\%, 3\%, 5\%\})$, `0.50%` orig fee + `0.25%` PancakeV2 fee | Exact thresholds **`84.86%–91.46%`** of $P_{\text{floor}}$; `14–20` closed-loop cycles/regime; **`0` DEX sell orders**; net arbitrageur profit `0.0732–0.1429 BNB`; spot lifted from `70%` to **`84.65%–91.34%`** of floor while every cycle raised $P_{\text{floor}}$; unprofitability confirmed above threshold | PASS |
-| **Suite 5: Dynamic Gas Cap & Keeper Gate** (Theorem 4) | `2,120` checks: `0.01–500 gwei` + `2^255` + `2^256-1`; `240k`-gas and `520k`-gas keeper sweeps | `0` overflows; `0` cap monotonicity violations. `240k`-gas keeper in `0.05–20 gwei`: `45/45` pulses profitable (min ratio **`125%`**, `0.1000 -> 0.13620525 BNB`, `+0.03620525 BNB`). Extreme `50–500 gwei`: `0` pulses executed (`SLEEP_ZERO_LOSS`, `0 wei` loss; griefing attacker loses `-0.0060` to `-0.1140 BNB`/tx). `520k`-gas exact `115%` cutover **`10.0334 gwei`** | PASS |
-| **Suite 6: Single-Block Flash-Loan Shield** (Theorem 1(a)) | `24,024` checks: `1,000` random initial states $\times$ **`12,004` single-block shocks** (`-99%` crash & `+1000×` pump) | `0` bound violations; fast-path max $|\Delta \tilde{x}| = 512$, `0` SSTOREs, `0` weight drift; evolve-path 1st call max $|\Delta w| = 16$, 2nd same-block call `0` evolutions; EMA oracle move $\le 5\%$/block. Canonical `-99%` crash spoofing reduced: surge delta `11,584 -> 1,806 bps` (**`-84.4%`**), slippage delta `342 -> 35 bps` (**`-89.8%`**); `+1000×` pump surge delta `4,319 -> 408 bps` (**`-90.6%`**), slippage delta `183 -> 28 bps` (**`-84.7%`**) | PASS |
+| **Suite 1: Padé `[4/4]` Decay** (Lemma 6.1) | `24,129` checks: all `60` $k\ln 2$ seams + `12,000` random samples + `{0, 1, 2^255, 2^256-1}` | `0` seam inversions; `0` adjacent 1-wei inversions; `k=1` gap `+737,272,257 wei` (vs. odd-degree `[3/3]` inversion `-388,490,198,759 wei`); max relative error **`1.474545 × 10^-9`** ($< 1.5 \times 10^{-9}$) | PASS |
+| **Suite 2: `sdiv` Bias & Anti-Saturation** (Theorem 1(b)) | `170,000` checks: `20,000`-round Monte Carlo (`÷65536`, `÷4096`, `÷128`) + 20k-round full-brain noise + `5,000`-epoch `+4096`/`-4096` stress | `0` odd-symmetry violations; `sar - sdiv = -0.50455/round` (**`z = -142.71σ`**); 20k-round mean $V$: `sar` `-676.94 Q12` vs. `sdiv` `+11.99 Q12` (fixed point `0`). Over `5,000` `+4096` epochs: `maxActorWeightDrift = 256`, `maxActorBiasDrift = 83 <= 192`, `0` bound violations, max positive-reward slippage `875 bps` (mixed final `285 bps`, MEV final `100 bps`) | PASS |
+| **Suite 3: Bank-Run & Default Conservation** (Theorems 2-3, Prop. 2.1) | `102,604` checks on `SynapseFloorCreditBank`: `1,600` scenarios (`1,000` mult + `600` contract additive LTV), `tau_burn ∈ {0..1000}` bps, `22,229` loans, `14,326` defaults | `0` bad-debt events; `0` floor monotonicity violations; `0` `MIN_RESERVE_RATIO_BPS = 500` violations; min $B_{\text{free}}/B_{\text{total}}$ = **`5.189%`** (additive) / **`5.193%`** (multiplicative); min 100%-default residual **`5.001%`** / **`5.009%`** ($\ge 4.5\%$) | PASS |
+| **Suite 4: Friction-Adjusted Arbitrage** (Corollary 7.2) | `414` checks: all `6` pairs $(\tau_{\text{buy}} \in \{3\%, 5\%\}) \times (\tau_{\text{burn}} \in \{0\%, 3\%, 5\%\})$, `0.50%` orig + `0.25%` AMM fee | Exact thresholds **`84.86%` to `91.46%`** of $P_{\text{floor}}$; `14` to `20` cycles/regime; **`0` DEX sell orders**; arbitrageur profit `0.0732` to `0.1429 BNB`; every cycle raised $P_{\text{floor}}$; unprofitability confirmed above threshold | PASS |
+| **Suite 5: Dynamic Gas Cap & Keeper Gate** (Theorem 4) | `2,120` checks: `0.01` to `500 gwei` + `2^255` + `2^256-1`; `240k`-gas and `520k`-gas keeper sweeps | `0` overflows; `0` cap monotonicity violations; `45/45` profitable pulses in `0.05` to `20 gwei` (min ratio `125%`, `+0.03620525 BNB`); `0` black-swan executions in `50` to `500 gwei` (`0 wei` loss); `520k`-gas `115%` cutover **`10.0334 gwei`** | PASS |
+| **Suite 6: Single-Block Flash Shield** (Theorem 1(a)) | `24,024` checks: `1,000` random initial states $\times$ `12,004` single-block shocks (`-99%` crash and `+1000x` pump) | `0` bound violations; fast-path max $|\Delta \tilde{x}| = 512$, `0` SSTOREs, `0` weight drift; evolve-path 1st call max $|\Delta w| = 16$, 2nd same-block call `0` evolutions; `-99%` surge spoofing `-84.4%`, slippage spoofing `-89.8%`; `+1000x` surge `-90.6%`, slippage `-84.7%` | PASS |
+| **Suite 7: Two-Stage Geometric EMA Oracle** (Prop. 3.1) | `22,024` checks: `5,000` scenarios (`2,500` attack + `2,500` sustained trends) under `MIN_CONFIRM_BLOCKS = 6`, `MAX_OBS_AGE_BLOCKS = 32`, `MAX_STAGE2_STEPS = 4`, mandatory post-Stage-2 obs clear | Max single-step attack move **`5%`**; `0` excess above `min(spot, emaObsSpotWei)`; `0` sub-6-block, stale-35-block, 2-block front-run, or chained post-Stage-2 violations (`500` stale-expiry + `2,500` 2-block front-run + `500` post-Stage-2 chained tests); sustained `+54%` converged in **`2` confirmation rounds (`4` txs, `14` blocks, `0 bps` residual)** vs. `15` single-stage txs (`3.75x` speedup); `2,500/2,500` sustained trends beat single-stage (`6.73` vs. `15.11` avg txs to `1%` tol) | PASS |
+| **Suite 8: Flash Dutch Auction & 400-Block Recycle** (Prop. 6.1, Sec. 6.3) | `12,144` checks: `2,000` rounds across `tau_buy, tau_burn ∈ {0, 300, 500}` bps and `0.2%` to `5.0%` slippage | **`1,472` profitable zero-capital fills** (`184.823699 BNB` paid, `2,069,377` tokens burned, `+0.956239 BNB` searcher profit) + **`528` `400`-block stale recycles**; `500` early unprofitable fills, `500` under-burn theft attempts, `500` cross-contract `creditBank.defaultAndBurn` double-count attempts, and `500` vault balance drain attempts blocked; **`0` leakage, theft, or balance violations** | PASS |
+| **Suite 9: V3 `sqrtPriceX96` & PQ Vault Lock Solvency** (Prop. 3.2, Prop. 5.1) | `77,151` checks: `5,000` V3 prices (`1e-12` to `1e6` BNB/token) + `416` out-of-range `sqrtPriceX96` probes + `1,000` mixed PQ lock scenarios (`13,149` positions + `2,000` dust-debt probes) | V3 pricing: **`416/416`** out-of-range `sqrtPriceX96` rejected (`0` leaks), `0` overflows, max relative error `9.22 × 10^-7 < 10^-6`, monotonic `2^128` seam verified. PQ locks: **`2,000/2,000`** `< 0.001 BNB` dust-debt loans rejected; **`6,478`** Mode A zero-debt PQ locks (incl. `1,000` micro-dust locks) + `4,735` Mode C debt PQ locks (`2,340` at exact `9500 bps`) + `1,936` Mode B loans; `6,478` zero-debt default probes and `11,213` ECDSA bypass attempts blocked; `6,671` debt defaults settled and `6,478/6,478` Mode A locks recovered via `repayBNBPQ`; **`0` bad debt / `0` violations**, min cash ratio **`10.009%`**, min zero-debt holder floor gain **`+3.72%`** | PASS |
 
-### 8.4 Mainnet Dependency Checks, Deployment Cost, and Keeper Footprint
+### 8.4 Deployment Cost, Keeper Footprint, and Pre-Deployment Contract Registry
 
-At BSC Mainnet Block `#142,578,306`, locally generated `ML-DSA-65` (`1,952 B` pk / `3,309 B` sig, signing latency `12–28 ms`) and `SLH-DSA-128s` (`32 B` pk / `7,856 B` sig, signing latency `2.5–2.8 s`) signatures both passed live `eth_call` verification (`true`) against mainnet `MlDsa65OptV4` and `GlauxSlhVerifier`. Full 4-contract deployment (`DualPQHookeVerifier`, `YulActorCriticBrain`, `NeuroQuantumFlapVaultV2`, `SynapseUISchema`) plus Flap Tax V6 token launch consumes **`16,299,052 gas`** total (approximately `0.0008 BNB` at `0.05 gwei`, or `0.0020 BNB` at `0.12 gwei`).
+Full 5-contract deployment dry-run (`DualPQHookeVerifier`, `YulActorCriticBrain`, `SynapseFloorCreditBank`, `NeuroQuantumFlapVaultV3`, and constructor-deployed `SynapseUISchema` plus one-time bindings) consumes **`15,889,790 gas`** total (`0.00079 BNB` at `0.05 gwei`, or `0.00191 BNB` at `0.12 gwei`). Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`), the off-chain permissionless keeper process uses `~12.1 MB` V8 Heap, `~79-81 MB` Linux `VmRSS` (`VmHWM 89.21 MB`), and `0.63%` CPU.
 
-Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`), the off-chain permissionless keeper process uses `~12.1 MB` V8 Heap, `~79–81 MB` Linux `VmRSS` (`VmHWM 89.21 MB`), and `0.63%` CPU.
+Table 6 lists every canonical BSC Mainnet dependency and pre-deployment V3 contract using full 42-character EIP-55 checksummed addresses. No deprecated V2 vault addresses are included.
 
-**Table 7: BSC Mainnet Infrastructure and Protocol Contract Registry (Full 42-Char EIP-55 Addresses)**
+**Table 6: BSC Mainnet Infrastructure and SynapseQ V3 Contract Registry (Full 42-Char EIP-55 Addresses)**
 
-| Component | Network / Status | Full EIP-55 Address | Verified `EXTCODEHASH` / Compiled Runtime Digest |
+| Component | Network / Status | Full 42-Char EIP-55 Address | Verified `EXTCODEHASH` / Compiled Runtime Digest |
 | :--- | :--- | :--- | :--- |
 | BSC Flap Portal (`IPortal`) | BSC Mainnet (56), Live | `0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0` | Canonical BSC Flap Mainnet Portal |
 | BSC Flap Guardian (`VaultBase`) | BSC Mainnet (56), Live | `0x9e27098dcD8844bcc6287a557E0b4D09C86B8a4b` | Canonical BSC Flap Mainnet Guardian |
 | PancakeSwap V2 Router | BSC Mainnet (56), Live | `0x10ED43C718714eb63d5aA57B78B54704E256024E` | Canonical BSC PancakeSwap V2 Router |
 | PancakeSwap V2 Factory | BSC Mainnet (56), Live | `0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73` | Canonical BSC PancakeSwap V2 Factory |
+| PancakeSwap V3 SmartRouter | BSC Mainnet (56), Live | `0x13f4EA83D0bd40E75C8222255bc855a974568Dd4` | Canonical BSC PancakeSwap V3 SmartRouter |
+| PancakeSwap V3 Factory | BSC Mainnet (56), Live | `0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865` | Canonical BSC PancakeSwap V3 Factory |
 | Wrapped BNB (`WBNB`) | BSC Mainnet (56), Live | `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c` | Canonical BSC WBNB |
 | BEP-702 `CAS20` Factory | BSC Mainnet (56), Live | `0xCA5f000000000000000000000000000000000000` | Native BEP-702 Precompiled Factory |
 | `MlDsa65OptV4` (FIPS-204 Fallback) | BSC Mainnet (56), Live | `0xaf966D966D97883a8Bb52f57a8933AC36FB77126` | `EXTCODEHASH`: `0x09e363e311b1564a9d96d288992b9c6e80e17b89dea8665e47f4fa9764fbe802` |
@@ -704,12 +854,14 @@ Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`
 | BEP-736 Native `ML-DSA-65` | BSC Hooke (56), Protocol | `0x0000000000000000000000000000000000000071` | Native BSC Hooke Precompile |
 | BEP-736 Native `SLH-DSA-128s` | BSC Hooke (56), Protocol | `0x0000000000000000000000000000000000000072` | Native BSC Hooke Precompile |
 | Burn Address (`DEAD`) | BSC Mainnet (56), Protocol | `0x000000000000000000000000000000000000dEaD` | Irreversible Burn Sink |
-| `DualPQHookeVerifier` | Pre-deployment build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x60a2a2f8a8bc9a7781daf71020dc3bd10ba9620e997fb6689df81790e43bea05` |
-| `YulActorCriticBrain` | Pre-deployment build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0xb2b7938810b7cc4f258e534a27e7c8f7dc16f70f448dc6015548a3905d83bd03` |
-| `NeuroQuantumFlapVaultV2` | Pre-deployment build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x8dd14f2887cc67d692ff06d9d2396f3fb918c1a8516d2268c5fda4fb37690b20` |
-| `SynapseUISchema` | Pre-deployment build *(a)* | Published upon mainnet broadcast *(a)* | `EXTCODEHASH` (0 immutables): `0x3bfc9194ebd67593a36086ce26803348a3e46a5d434bf21a1fca94823f1afc59` |
+| Zero Address | BSC Mainnet (56), Protocol | `0x0000000000000000000000000000000000000000` | Null Owner / Burn Sink |
+| `DualPQHookeVerifier` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0xd3d1a924b6778d6b85ed1c4f84d2cd96829b12cfda01e4ff3598a63cffd27bce` |
+| `YulActorCriticBrain` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x6e09846e36f6896a3d3d649d1be296a35c85542f01b957bba2ebf624017dd493` |
+| `SynapseFloorCreditBank` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x79ff9a0ed7b00de50eee87053d2fe8ad9fb7e3405ebc5eb6146b1bd03930aa46` |
+| `NeuroQuantumFlapVaultV3` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x498d2d045eb6d071b78549e7102088a09d09d9c1dbd5949cd6c4a6ef44cb0218` |
+| `SynapseUISchema` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | `EXTCODEHASH` (0 immutables): `0x3d474b7efd6644d52c1d195744060ebc6866c6a2478d75e4bc9be20fc80344cc` |
 
-*(a) Pre-deployment build: deterministic compilation, Standard-JSON digests, and mainnet fork tests are complete; live BSC Mainnet addresses and immutable-patched on-chain `EXTCODEHASH` values are recorded upon broadcast.*
+*(a) Pre-deployment V3 build: deterministic compilation, Standard-JSON digests, `434,610` property-based assertions, and BSC Mainnet fork tests (`12/12`) are complete; live BSC Mainnet addresses and immutable-patched on-chain `EXTCODEHASH` values are recorded upon broadcast.*
 
 ---
 
@@ -717,21 +869,30 @@ Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`
 
 ### 9.1 Protocol-Level Invariants
 
-Under standard BSC EVM execution semantics and the assumptions of Sections 2 through 7, `NeuroQuantumFlapVaultV2` enforces five internal accounting and control properties. First, `floorReserveBNB` satisfies $B_{\text{free}} \ge 0.05\, B_{\text{total}}$ across all states, even under 100% simultaneous borrowing of borrowable circulating supply, with zero bad-debt deficit on default (Theorem 2 and Proposition 2.1). Second, the endogenous BNB-per-token reserve ratio $P_{\text{floor}} = (B_{\text{free}} + D) / S_{\text{circ}}$ never decreases across any transition and strictly increases on every tax sync, buyback burn, CGDA fill, borrow origination, and expiry default-burn, including under burn-transfer taxes via dynamic LTV tightening (Theorem 3). Third, neural weights remain inside $[-8192, 8192]$, Actor heads stay inside their Dual-PQ anchor trust region (`±256` weights, `±192` biases), input filtering bounds single-block shifts to `±512` Q12 on both evolve and cooldown paths, and hard bounds $\Pi_{\mathcal{C}}$ decouple neural states from credit solvency (Theorem 1). Fourth, under $N \ge 2$ competing solvers, CGDA single-block discretization rent is bounded by $B_{\text{lot}}(1 - e^{-\lambda_t})$ (Proposition 1), while permissionless keepers earn expected payout $\ge 1.15\, C_{\text{gas}}$ whenever $p_{\text{mkt}} \le p_{\text{cap}}$ and Chamber 4 is funded, with inflated-gas griefing strictly unprofitable (Theorem 4). Fifth, no ECDSA admin entrypoints exist, and deep weight upgrades require forging both `ML-DSA-65` and `SLH-DSA-SHA2-128s` over action-bound hash-chain digests while passing the 5-rule on-chain benchmark (Theorem 5.1 and Table 3).
+Under standard BSC EVM execution semantics and the assumptions of Sections 2 through 7, SynapseQ V3 enforces six accounting, control, and custody properties:
+
+1. **Dual-Balance-Sheet Solvency (Theorem 2 and Proposition 2.1):** `SynapseFloorCreditBank.floorReserveBNB` sits physically on the credit bank's own address and satisfies $B_{\text{free}} \ge 0.05\, B_{\text{total}}$ across all reachable states, even under 100% simultaneous borrowing of borrowable circulating supply mixed with Mode A PQ locks, with zero bad-debt deficit on default. Simultaneously, `NeuroQuantumFlapVaultV3` satisfies $\texttt{address(vault).balance} \ge B_{\text{accounted}}^{\text{vault}}$ across every CEI transition, including zero-capital flash-burn callbacks (Proposition 6.1).
+2. **Monotonic Floor Backing Ratio (Theorem 3):** The endogenous BNB-per-token backing ratio $P_{\text{floor}} = (B_{\text{free}} + D) / S_{\text{circ}}$ never decreases across any transition on either contract and strictly increases on every tax sync, direct reserve deposit, buyback burn (Flap Curve, PancakeSwap V2, or PancakeSwap V3), standard or flash CGDA fill, debt borrow origination (`>= 0.001 BNB`), and expiry default-burn, including under burn-transfer taxes via dynamic LTV tightening.
+3. **Bounded Neural Evolution and On-Chain Observability (Theorem 1):** Neural weights remain inside $[-8192, 8192]$, Actor heads stay inside their Dual-PQ anchor trust region (`±256` weights, `±192` biases), read-only and evolving input filters bound single-block shifts to `±512` Q12, fixed projection $\Pi_{\mathcal{C}}$ decouples neural outputs from solvency, and `currentRegimeTelemetry()` plus `getReplayHistory()` expose the latest 8 evolution epochs with full `uint48 epoch` numbers directly on-chain.
+4. **Two-Stage EMA and V3 Pricing Integrity (Propositions 3.1 and 3.2):** Single-block and sub-6-block spot manipulation shifts `emaPriceWei` by at most $\pm 5\%$, stale observations expire after `32` blocks, Stage 2 caps catch-up at `4` geometric steps (`+21.55%` / `-18.55%`) and clears the observation anchor immediately afterward, same-tx slippage and auction opening anchor to pre-tx `prevEma`, and PancakeSwap V3 reads enforce factory `getPool` match, `liquidity() > 0` during discovery, `[MIN_SQRT_RATIO, MAX_SQRT_RATIO]` bounds, overflow-free `priceFromSqrtPriceX96`, and post-swap WBNB zero-approval and unwrap refund.
+5. **Solver Competition and Keeper Liveness (Proposition 1 and Theorem 4):** Under $N \ge 2$ competing solvers (broadened by zero-capital `flashFillBurnAuction`), CGDA single-block discretization rent is bounded by $B_{\text{lot}}(1 - e^{-\lambda_t})$. Permissionless callers earn bounded positive margins on `pulseNeuralBurn` and `recycleStaleAuction()` (`400` blocks) and `100%` bounded gas reimbursement on Stage 2 `pokeOracle()` confirmations (`20`-block cooldown) whenever $p_{\text{mkt}} \le p_{\text{cap}}$ and Chamber 4 is funded, while inflated-gas griefing is strictly unprofitable.
+6. **Zero-Owner Dual-PQ Governance and User-Level PQ Custody (Theorem 5.1 and Proposition 5.1):** No ECDSA administrative functions exist across any of the five contracts. Deep weight upgrades require forging both `ML-DSA-65` and `SLH-DSA-SHA2-128s` over action-bound hash-chain digests while passing the 5-rule on-chain benchmark. Individual holders can additionally lock positions in `SynapseFloorCreditBank` under personal `ML-DSA-65` public key hashes (`repayBNBPQ`), protecting zero-debt positions indefinitely with zero minimum threshold against ECDSA key theft or Shor's algorithm without impairing bank solvency on expired debt positions.
 
 ### 9.2 Assumptions and Out-of-Scope Risks
 
-Several economic and operational risks lie outside the protocol's formal invariants.
+Several economic, operational, and external-dependency risks lie outside the protocol's on-chain invariants.
 
-First, Theorem 3 governs only the vault's internal BNB backing ratio $P_{\text{floor}}$, not the secondary-market trading price $P_{\text{spot}}$. Buyers who acquire tokens on the Flap curve or PancakeSwap at a speculative premium $P_{\text{spot}} \gg P_{\text{floor}}$ remain fully exposed to secondary-market drawdowns toward the friction-adjusted cash-exit band $(1-\phi_{\text{orig}})\theta_{\text{eff}} P_{\text{floor}} / (1+\tau_{\text{buy}})$ (and lower during transient dislocations). Neither positive BNB returns nor positive fiat returns for secondary-market buyers are guaranteed.
+First, Theorem 3 governs only the internal BNB-per-token reserve ratio $P_{\text{floor}}$, not the secondary-market trading price $P_{\text{spot}}$. Market participants who buy tokens on Flap Portal or PancakeSwap V2/V3 at a premium $P_{\text{spot}} \gg P_{\text{floor}}$ remain fully exposed to secondary-market drawdowns toward the friction-adjusted cash-exit band $(1 - \phi_{\text{orig}})\theta_{\text{eff}} P_{\text{floor}} / (1 + \tau_{\text{buy}})$ (and lower during transient dislocations). No secondary-market price level, BNB return, or fiat return is guaranteed.
 
-Second, all reserves and floor metrics are denominated in native BNB. Any drop in the fiat exchange rate of BNB reduces the fiat value of $P_{\text{floor}}$ proportionally even while BNB-denominated $P_{\text{floor}}$ rises.
+Second, all vault and credit-bank reserves are denominated in native BNB. Any decline in the fiat exchange rate of BNB reduces the fiat value of $P_{\text{floor}}$ proportionally even while BNB-denominated $P_{\text{floor}}$ increases.
 
-Third, while Corollary 7.2 specifies the friction-adjusted condition for cash arbitrage via `borrowBNB`, single-transaction arbitrage capacity is still limited by ask-side AMM liquidity below that threshold, trading taxes, and block inclusion dynamics; temporary spot trades below the cash-exit band can occur before arbitrage clears them.
+Third, while Corollary 7.2 gives the friction-adjusted profitability boundary for cash arbitrage through `borrowBNB`, single-transaction arbitrage volume remains bounded by available ask-side AMM liquidity below that threshold, token transfer taxes, and block inclusion competition; temporary trades below the cash-exit band can occur before arbitrage clears them.
 
-Fourth, although $P_{\text{floor}}$ never decreases at zero trading volume, floor growth rate and Chamber 4 replenishment depend on ongoing trading volume $V_{\text{trade}}$ or credit origination flow $D_{\text{flow}}$. If prolonged zero volume drains `gasTankWei` to zero, permissionless callers may still invoke maintenance functions at their own gas cost, but profit-motivated automated execution pauses until new inflows refill the tank.
+Fourth, although $P_{\text{floor}}$ never decreases at zero trading volume, floor growth rate and Chamber 4 gas-tank replenishment depend on ongoing trading volume $V_{\text{trade}}$ or credit origination volume $D_{\text{flow}}$. If prolonged zero volume drains `gasTankWei` to zero, permissionless callers may still invoke `pulseNeuralBurn`, `pokeOracle()`, and `recycleStaleAuction()` at their own gas expense, while profit-motivated automated execution pauses until new inflows refill the tank.
 
-Fifth, Theorem 5.1 relies on isolated offline custody of $(\text{sk}_{\text{ML}}, \text{sk}_{\text{SLH}})$ (Assumption 5.1). Physical compromise of both offline keys would allow an attacker to submit valid `evolveDeepWeightsPQ` calls (though the attacker would remain constrained by the 5-rule benchmark, hard parameter bounds $\Pi_{\mathcal{C}}$, and the lack of any reserve-withdrawal function). Finally, live operation depends on the liveness and correctness of BSC L1 consensus, Flap Portal, PancakeSwap V2, and the bound token contract itself.
+Fifth, cryptographic custody responsibilities apply to both governance and individual users. Protocol governance assumes physically isolated offline custody of $(\text{sk}_{\text{ML}}, \text{sk}_{\text{SLH}})$ (Assumption 5.1); even if both governance keys were compromised, an attacker still could not withdraw BNB, pause execution, or bypass the 5-rule benchmark or fixed policy bounds $\Pi_{\mathcal{C}}$. For individual holders using Mode A (zero-debt `PQ Vault Lock`), losing the personal `ML-DSA-65` secret key makes the locked tokens permanently unrecoverable because there is no admin override and Mode A positions cannot default. For Mode C (debt-bearing PQ-locked loans), losing the personal `ML-DSA-65` secret key prevents repayment prior to maturity, after which permissionless `defaultAndBurn` burns the collateral.
+
+Finally, live execution depends on the correctness and liveness of BSC L1 consensus, Flap Portal (`0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0`), PancakeSwap V2 (`0x10ED43C718714eb63d5aA57B78B54704E256024E`), PancakeSwap V3 (`0x13f4EA83D0bd40E75C8222255bc855a974568Dd4` and `0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865`), the pre-Hooke EVM verifiers (`0xaf966D966D97883a8Bb52f57a8933AC36FB77126` and `0xaA9B58FF401A68C546c6367549f37A8E91D45011`), and the bound token contract itself.
 
 ---
 
@@ -739,39 +900,42 @@ Fifth, Theorem 5.1 relies on isolated offline custody of $(\text{sk}_{\text{ML}}
 
 ### 10.1 Deterministic Compilation and Dual-Explorer Verification
 
-All `SYNAPSE-PQ27` contracts compile deterministically under Solidity `v0.8.30+commit.73712a01` with `viaIR: false`, `optimizer: { enabled: true, runs: 200 }`, and `evmVersion: "cancun"` (`allBytecodesReproduced: true` in `artifacts/reproducibility-manifest.json`). Keeping `viaIR: false` avoids IR-pipeline verification discrepancies across explorers while preserving low-gas neural loops inside explicit inline Yul blocks.
+All SynapseQ V3 contracts compile deterministically under Solidity `v0.8.30+commit.73712a01` with `viaIR: false`, `optimizer: { enabled: true, runs: 200 }`, and `evmVersion: "cancun"` (`allBytecodesReproduced: true` in `artifacts/reproducibility-manifest.json`). Keeping `viaIR: false` avoids IR-pipeline verification discrepancies across block explorers while retaining low-gas neural and pricing loops inside explicit inline Yul blocks.
 
-- **All-production Standard-JSON input** (`artifacts/verify/all-production.standard-json.json`, `137,056 B`, 9 source files): SHA-256 `0x932c0d58128d573ee5c371f9b0a0f4b541873b23aa44daea9e5618a9c5e15259`
-- **Reproducibility manifest** (`artifacts/reproducibility-manifest.json`): deterministic SHA-256 `0xb4b4eda128d3929fb98b0285eafbc8fe615a4d18104dc3fd5f8ed9fb9d72a91c`
+- **All-production Standard-JSON input** (`artifacts/verify/all-production.standard-json.json`, `185,635 B`, 10 source files): SHA-256 `0xf798fb1dc57cbe1cc3db8ce20a8a7ffe2ac7f03521e6ab897e3b500ef0fe3a3f`
+- **Reproducibility manifest** (`artifacts/reproducibility-manifest.json`): deterministic SHA-256 `0x40a72f75a31d8c93da3c75c4e399e95cb5eb4c97e8cfed9373c26e0e994f5e0f`
 
-**Table 8: Production Source File Integrity Digests (`artifacts/reproducibility-manifest.json`)**
+**Table 7: Production V3 Source File Integrity Digests (`artifacts/reproducibility-manifest.json`)**
 
 | Production Source File | Size (`B` / Lines) | SHA-256 Digest |
 | :--- | ---: | :--- |
-| `NeuroQuantumFlapVaultV2.sol` | `61,346 B` / `1,466 L` | `0xcec5a58223ad6207805f5c475eb3599c1b4b55526351c47ae680dd7de6616052` |
-| `YulActorCriticBrain.sol` | `42,649 B` / `911 L` | `0x907777e642a1f45c44f3d6f2d725d548b0f0a61701a0b7d2388dba2d966d8a0a` |
-| `DualPQHookeVerifier.sol` | `10,964 B` / `250 L` | `0x75e1595950c4bc314f40b895aecc84e174764dea1f54005e31654ae56968d502` |
-| `lib/BscPqcAndCas20Lib.sol` | `6,657 B` / `161 L` | `0x5fca8f97aef784f58aabd1b8e7c26740027816bba9a26493cd475651f205e028` |
-| `lib/SynapseMathLib.sol` | `3,761 B` / `78 L` | `0x11529b2b5527efb7349236a9fe4a70370b0171ca837ccae705c14c3bb6926e34` |
-| `lib/SynapseSchemaLib.sol` | `2,442 B` / `46 L` | `0x21bda6c1cf80839b8efa64eb4ddbf5d092e6a1f9ba8dbd9280e4c53d1e2e5029` |
+| `NeuroQuantumFlapVaultV3.sol` | `51,154 B` / `1,315 L` | `0x9906f4b92ffa42a6ea23f924cb10e69aa50e1ba657c864dc0c67b24616439f93` |
+| `SynapseFloorCreditBank.sol` | `24,896 B` / `621 L` | `0xa2ffd28669d304d4ae8bcc2802352590c0134d6656833a27641250db72aa6cd9` |
+| `YulActorCriticBrain.sol` | `47,621 B` / `1,076 L` | `0xea35d9ff020e77dab1cfd81370d66cd04425bfeadda0e4749b56c763f7f1844a` |
+| `DualPQHookeVerifier.sol` | `11,858 B` / `274 L` | `0xc08fc1a33479caaf72b5068550cdd739d59a046990f6f80144b00a79d0cb530c` |
+| `lib/SynapseSchemaLib.sol` | `29,887 B` / `686 L` | `0xb69f63af436622fee5e7e0f60ef902cb57d47b661ba6d997c8cfb96207492e4c` |
+| `lib/BscPqcAndCas20Lib.sol` | `5,348 B` / `147 L` | `0x329a3e50b4b681488e5639499bd804219c8eec57fbd0315e99bc48790d75f696` |
+| `lib/SynapseMathLib.sol` | `4,251 B` / `98 L` | `0x10d6756d6dde6329b7396979dd4e5c061de97d011c0121b93265a7334b3843eb` |
 | `flap/IPortal.sol` | `2,669 B` / `114 L` | `0xf07bc57f716f34d773b5a946c44a5481d0b50e9dad650eb9b022dafdb0e748b8` |
 | `flap/FlapVaultBase.sol` | `1,637 B` / `48 L` | `0xbbda7363e0ce2daf48137d6875c9c1b4d80506f4b7a0c1c9c2448d80058fcc3d` |
 | `flap/IVaultSchemasV1.sol` | `789 B` / `45 L` | `0x7700b5e9d012b246a3451cf3407d3c30063b08896865800aec12558a58f9c066` |
 
-Auditors can reproduce compilation, fork testing, property-based arithmetic checks, and dual-explorer verification with:
+Auditors can reproduce compilation, fork benchmarks, property-based 256-bit arithmetic testing, and dual-explorer verification with:
 
 ```bash
-npm run train       # Train and verify 5-rule / 4-regime packed INT16 initial weights
-npm run compile     # Deterministic solc 0.8.30 (viaIR: false) build + Standard-JSON output
-npm run test:fork   # Run BSC Mainnet fork benchmark and adversarial regression suite
+npm run train       # Train and check 5-rule / 4-regime packed INT16 initial weights
+npm run compile     # Deterministic solc 0.8.30 (viaIR: false) build + EIP-170 check
+npm run manifest    # Generate BscScan V2 / Sourcify v2 Standard-JSON + SHA-256 manifest
+npm run test:fork   # Run BSC Mainnet Anvil fork benchmark and adversarial regression suite
+npm run test:math   # Run property-based 256-bit arithmetic test suite
 npm run verify      # Submit Standard-JSON to BscScan V2 and exact-match metadata to Sourcify v2
 ```
 
-For post-deployment on-chain verification, submit Standard-JSON input plus constructor arguments to BscScan V2 (`https://api.etherscan.io/v2/api?chainid=56&module=contract&action=verifysourcecode`) and exact source/metadata to Sourcify v2 (`https://sourcify.dev/server/v2/verify/56/<contractAddress>`), then verify that `mlVerifierCodehash` and `slhVerifierCodehash` match `eth_getCodeHash` of the two mainnet fallback verifiers, `brain.vaultBound() == true`, `vault.tokenBound() == true`, `vault.solvencyInvariantCheck().ok == true`, and `brain.evaluateCurrentBenchmarks()` satisfies all five rules.
+For post-deployment on-chain verification across all five contracts (`DualPQHookeVerifier`, `YulActorCriticBrain`, `SynapseFloorCreditBank`, `NeuroQuantumFlapVaultV3`, `SynapseUISchema`), submit Standard-JSON input plus constructor arguments to BscScan V2 (`https://api.etherscan.io/v2/api?chainid=56&module=contract&action=verifysourcecode`) and exact source/metadata to Sourcify v2 (`https://sourcify.dev/server/v2/verify/56/<contractAddress>`), then verify that `mlVerifierCodehash` and `slhVerifierCodehash` match `eth_getCodeHash` of the two mainnet fallback verifiers, `brain.vaultBound() == true`, `creditBank.bound() == true`, `vault.tokenBound() == true`, both `vault.solvencyInvariantCheck().ok == true` and `creditBank.solvencyInvariantCheck().ok == true`, and `brain.evaluateCurrentBenchmarks()` satisfies all five rules.
 
 ### 10.2 Flap Tax V6 (`VaultBaseV3`) and BEP-702 `CAS20` Integration
 
-`NeuroQuantumFlapVaultV2` conforms to `VaultBaseV3` (`contracts/flap/FlapVaultBase.sol`), exposing `_getPortal()`, `_getGuardian()`, `vaultSpecVersion() == "v3"`, `vaultQuoteToken() == address(0)`, and `description()`, while delegating `vaultUISchema()` via raw `STATICCALL` to immutable `SynapseUISchema` so the main vault stays below EIP-170's `24,576`-byte limit (`24,498 B`). Pre-seeding `_receiveNonce = 1` in the constructor keeps `receive()` (`L476`) at `27,404 gas` with zero external calls, satisfying Flap Rule 005. On swaps, the vault routes inner curve trades via `IPortal.swapExactInput` and latches graduated outer PancakeSwap V2 execution upon `TokenStatus.DEX` and canonical pair confirmation, using `BscPqcAndCas20Lib` throughout for zero-bytecode BEP-702 `CAS20` token compatibility.
+`NeuroQuantumFlapVaultV3` conforms to `VaultBaseV3` (`contracts/flap/FlapVaultBase.sol`), exposing `_getPortal()`, `_getGuardian()`, `vaultSpecVersion() == "v3"`, `vaultQuoteToken() == 0x0000000000000000000000000000000000000000`, and `description()`. Its constructor deploys immutable `SynapseUISchema` (`vaultType = "SYNAPSE-PQ3"`), offloading `vaultUISchema()`, `requiredAuctionTokens()`, venue/price resolution, oracle/tensor/reward math, `previewPulsePayout()`, and `vaultTelemetry()` via `STATICCALL` so the core vault stays well below EIP-170's `24,576`-byte limit (`21,228 B`, `86.38%`). Pre-seeding `_receiveNonce = 1` in the constructor keeps `receive()` (`L370`) at `27,404 gas` (`< 30,000` Flap Rule 005 ceiling) with zero external calls. On swaps, the vault executes inner curve trades through `IPortal.swapExactInput`, latches either PancakeSwap V2 or factory-verified PancakeSwap V3 upon `TokenStatus.DEX` and canonical pool validation, and uses `BscPqcAndCas20Lib` throughout for zero-bytecode BEP-702 `CAS20` compatibility.
 
 ---
 
@@ -779,12 +943,13 @@ For post-deployment on-chain verification, submit Standard-JSON input plus const
 
 1. **National Institute of Standards and Technology (NIST).** *Module-Lattice-Based Digital Signature Standard (ML-DSA).* FIPS PUB 204, August 2024.
 2. **National Institute of Standards and Technology (NIST).** *Stateless Hash-Based Digital Signature Standard (SLH-DSA).* FIPS PUB 205, August 2024.
-3. **P. W. Shor.** *Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer.* SIAM Journal on Computing, 26(5):1484–1509, 1997.
-4. **M. Zhandry.** *A Note on the Quantum Collision and Set Equality Problems.* Quantum Information & Computation, 15(7&8):557–567, 2015.
-5. **P. Daian, S. Goldfeder, T. Kell, Y. Li, X. Zhao, I. Bentov, L. Breidenbach, and A. Juels.** *Flash Boys 2.0: Frontrunning in Decentralized Exchanges, Miner Extractable Value, and Consensus Instability.* IEEE S&P, pp. 910–927, 2020.
-6. **J. Milionis, C. C. Moallemi, T. Roughgarden, and A. L. Zhang.** *Automated Market Making and Loss-Versus-Rebalancing.* arXiv:2208.06046, 2022.
-7. **F. Frankie, D. Robinson, and A. White.** *Gradual Dutch Auctions.* Paradigm Research, April 2022.
-8. **T. Roughgarden.** *Transaction Fee Mechanism Design.* ACM EC '21, p. 792, 2021.
-9. **R. S. Sutton and A. G. Barto.** *Reinforcement Learning: An Introduction* (2nd ed.). MIT Press, 2018.
-10. **BNB Chain Evolution Proposals.** *BEP-736: Native Post-Quantum Signature Verification Precompiles (`0x0000000000000000000000000000000000000071` ML-DSA-65 & `0x0000000000000000000000000000000000000072` SLH-DSA-SHA2-128s, Hooke Upgrade)* and *BEP-702: Native Precompiled `CAS20` Asset Standard*.
-11. **Ethereum Improvement Proposals.** *EIP-170: Contract Code Size Limit (`24,576` bytes)* and *EIP-2929: Gas Cost Increases for State Access Opcodes*.
+3. **P. W. Shor.** *Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer.* SIAM Journal on Computing, 26(5):1484-1509, 1997.
+4. **M. Zhandry.** *A Note on the Quantum Collision and Set Equality Problems.* Quantum Information & Computation, 15(7&8):557-567, 2015.
+5. **P. Daian, S. Goldfeder, T. Kell, Y. Li, X. Zhao, I. Bentov, L. Breidenbach, and A. Juels.** *Flash Boys 2.0: Frontrunning in Decentralized Exchanges, Miner Extractable Value, and Consensus Instability.* IEEE S&P, pp. 910-927, 2020.
+6. **H. Adams, N. Zinsmeister, M. Salem, R. Keefer, and D. Robinson.** *Uniswap v3 Core.* Technical Whitepaper, March 2021.
+7. **J. Milionis, C. C. Moallemi, T. Roughgarden, and A. L. Zhang.** *Automated Market Making and Loss-Versus-Rebalancing.* arXiv:2208.06046, 2022.
+8. **F. Frankie, D. Robinson, and A. White.** *Gradual Dutch Auctions.* Paradigm Research, April 2022.
+9. **T. Roughgarden.** *Transaction Fee Mechanism Design.* ACM EC '21, p. 792, 2021.
+10. **R. S. Sutton and A. G. Barto.** *Reinforcement Learning: An Introduction* (2nd ed.). MIT Press, 2018.
+11. **BNB Chain Evolution Proposals.** *BEP-736: Native Post-Quantum Signature Verification Precompiles (`0x0000000000000000000000000000000000000071` ML-DSA-65 & `0x0000000000000000000000000000000000000072` SLH-DSA-SHA2-128s, Hooke Upgrade)* and *BEP-702: Native Precompiled `CAS20` Asset Standard*.
+12. **Ethereum Improvement Proposals.** *EIP-170: Contract Code Size Limit (`24,576` bytes)* and *EIP-2929: Gas Cost Increases for State Access Opcodes*.

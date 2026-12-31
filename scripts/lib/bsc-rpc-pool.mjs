@@ -1,5 +1,5 @@
 /**
- * Shared BSC Mainnet (chainId = 56) RPC pool & low-footprint infrastructure for SYNAPSE-PQ27
+ * Shared BSC Mainnet (chainId = 56) RPC pool & low-footprint infrastructure for SynapseQ V3
  * (`bsc-neuroquantum-vault-2027`).
  *
  * Operational design invariants:
@@ -27,6 +27,8 @@ export const PROJECT_ROOT = path.resolve(__dirname, '../..');
 export const ARTIFACTS_DIR = path.join(PROJECT_ROOT, 'artifacts');
 export const RUNTIME_DIR = path.join(PROJECT_ROOT, 'runtime');
 export const DEFAULT_DEPLOYMENT_FILE = path.join(RUNTIME_DIR, 'deployment.json');
+export const DEFAULT_V3_DEPLOYMENT_FILE = path.join(RUNTIME_DIR, 'deployment-v3.json');
+export const DEFAULT_V3_DRY_RUN_FILE = path.join(RUNTIME_DIR, 'deployment-v3-dry-run.json');
 
 // ---------------------------------------------------------------------------
 // Verified BSC Mainnet (chainId = 56) Constants & Dynamic Gas Floors
@@ -55,6 +57,10 @@ export const BSC = Object.freeze({
   guardian: '0x9e27098dcD8844bcc6287a557E0b4D09C86B8a4b',
   pancakeRouter: '0x10ED43C718714eb63d5aA57B78B54704E256024E',
   pancakeFactory: '0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73',
+  pancakeV2Router: '0x10ED43C718714eb63d5aA57B78B54704E256024E',
+  pancakeV2Factory: '0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73',
+  pancakeV3Router: '0x13f4EA83D0bd40E75C8222255bc855a974568Dd4',
+  pancakeV3Factory: '0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865',
   wbnb: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
   dead: '0x000000000000000000000000000000000000dEaD',
   mlVerifier: '0xaf966d966d97883a8bb52f57a8933ac36fb77126',
@@ -76,8 +82,23 @@ export const PORTAL_ABI = [
   'function getTokenV5(address token) view returns (tuple(uint8 status, uint256 reserve, uint256 circulatingSupply, uint256 price, uint8 tokenVersion, uint256 r, uint256 h, uint256 k, uint256 dexSupplyThresh, address quoteTokenAddress, bool nativeToQuoteSwapEnabled, bytes32 extensionID))',
 ];
 
+export const DEX_VENUE = Object.freeze({
+  FLAP_CURVE: 0,
+  PANCAKE_V2: 1,
+  PANCAKE_V3: 2,
+});
+
+export const DEX_VENUE_NAMES = Object.freeze(['FLAP_CURVE', 'PANCAKE_V2', 'PANCAKE_V3']);
+
 export const PANCAKE_ROUTER_ABI = [
   'function getAmountsOut(uint256 amountIn, address[] calldata path) view returns (uint256[] memory amounts)',
+];
+
+export const PANCAKE_V3_POOL_MIN_ABI = [
+  'function token0() view returns (address)',
+  'function token1() view returns (address)',
+  'function fee() view returns (uint24)',
+  'function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint32 feeProtocol, bool unlocked)',
 ];
 
 export const ERC20_MIN_ABI = [
@@ -99,6 +120,7 @@ export const PQ_VERIFIER_MIN_ABI = [
   'function currentHashChainTip(address consumer) view returns (bytes32)',
   'function computeSinglePQDigest(address consumer, bytes32 action, bytes32 payloadHash) view returns (bytes32)',
   'function computeDualPQDigest(address consumer, bytes32 action, bytes32 payloadHash) view returns (bytes32)',
+  'function verifyExternalMLDSA(bytes32 digest, bytes mlPubKey, bytes mlSig) view returns (bool ok, bool usedNative)',
   'function consumeSingleMLDSA(bytes32 action, bytes32 payloadHash, bytes mlPubKey, bytes mlSig) returns (uint256 consumedNonce, bool usedNativeMl)',
   'function consumeDualPQHashChain(bytes32 expectedPrevTip, bytes32 action, bytes32 payloadHash, tuple(bytes mlPubKey, bytes mlSig, bytes slhPubKey, bytes slhSig) proof) returns (bytes32 newTip, uint256 newEpoch, bool usedNativeMl, bool usedNativeSlh)',
   'function nativePrecompilesActive() view returns (bool mlNative, bool slhNative)',
@@ -112,46 +134,108 @@ export const BRAIN_MIN_ABI = [
   'function vaultBound() view returns (bool)',
   'function epoch() view returns (uint256)',
   'function lastEvolveBlock() view returns (uint256)',
+  'function lastRegimeCode() view returns (uint8)',
   'function synapseHash() view returns (bytes32)',
+  'function brainSnapshot() view returns (uint48 ep, uint8 regime, bytes32 synHash)',
+  'function currentRegimeTelemetry() view returns (uint8 regimeCode, string regimeLabel, uint48 currentEpoch, int16 lastCriticVQ12, tuple(uint16 burnSplitBps, uint16 auctionDecayLambdaBps, uint16 surgeAggressionBps, uint16 antiMevMaxSlippageBps, int32 criticValueQ12) lastPolicy, bytes32 currentSynapseHash)',
   'function inferSmoothed(int16[8] rawX) view returns (tuple(uint16 burnSplitBps, uint16 auctionDecayLambdaBps, uint16 surgeAggressionBps, uint16 antiMevMaxSlippageBps, int32 criticValueQ12))',
   'function bindVault(address vault_)',
 ];
 
-export const VAULT_MIN_ABI = [
+export const CREDIT_BANK_MIN_ABI = [
+  'function pqVerifier() view returns (address)',
+  'function portal() view returns (address)',
+  'function bootstrapper() view returns (address)',
+  'function vault() view returns (address)',
+  'function token() view returns (address)',
+  'function bound() view returns (bool)',
+  'function floorReserveBNB() view returns (uint256)',
+  'function totalActiveDebtBNB() view returns (uint256)',
+  'function totalLockedCollateral() view returns (uint256)',
+  'function loanCount() view returns (uint256)',
+  'function nextLoanId() view returns (uint256)',
+  'function observedBurnTaxBps() view returns (uint16)',
+  'function effectiveCirculating() view returns (uint256)',
+  'function totalFloorBacking() view returns (uint256)',
+  'function provableFloorPrice() view returns (uint256)',
+  'function floorSnapshot() view returns (uint256 floorReserve, uint256 activeDebt, uint256 floorPrice)',
+  'function effectiveLtvBps() view returns (uint16)',
+  'function solvencyInvariantCheck() view returns (bool ok, uint256 rawBalance, uint256 accounted)',
+  'function loans(uint256 loanId) view returns (address borrower, uint128 collateralTokens, uint128 debtBNB, uint64 openedAt, uint64 maturity, bool active, bytes32 pqUnlockPubKeyHash)',
+  'function computeUserPQUnlockDigest(uint256 loanId, address recipient, uint64 deadline) view returns (bytes32)',
+  'function bindVaultAndToken(address vault_, address token_)',
+  'function depositFloorReserve() payable',
+  'function borrowBNB(uint256 collateralAmount, uint64 durationSeconds, uint16 borrowLtvBps, bytes32 pqUnlockPubKeyHash) returns (uint256 loanId, uint256 netBnbSent)',
+  'function repayBNB(uint256 loanId) payable',
+  'function repayBNBPQ(uint256 loanId, address recipient, uint64 deadline, bytes mlPubKey, bytes mlSig) payable',
+  'function defaultAndBurn(uint256 loanId) returns (uint256 burnedDead, uint256 callerBountyWei, uint256 floorAfter)',
+  'event VaultAndTokenBound(address indexed vault, address indexed token, uint16 preloadedBurnTaxBps)',
+  'event LoanOpened(uint256 indexed loanId, address indexed borrower, uint128 collateralTokens, uint128 debtBNB, uint256 netBnbSent, uint256 origFeeFloor, uint256 origFeeGasTank, uint64 maturity, bytes32 pqUnlockPubKeyHash, uint256 newFloorPriceWei)',
+  'event LoanRepaid(uint256 indexed loanId, address indexed borrower, uint128 debtBNB, uint128 collateralReturned)',
+  'event LoanRepaidPQ(uint256 indexed loanId, address indexed borrower, address indexed recipient, uint128 debtBNB, uint128 collateralReturned, bool usedNativeHooke71)',
+  'event LoanDefaultedAndBurned(uint256 indexed loanId, address indexed caller, uint256 tokensBurnedDead, uint128 debtCancelled, uint256 callerBountyWei, uint256 floorBeforeWei, uint256 floorAfterWei, bool autoOpenedAuction)',
+];
+
+export const VAULT_V3_MIN_ABI = [
   'function bootstrapper() view returns (address)',
   'function brain() view returns (address)',
   'function pqVerifier() view returns (address)',
+  'function creditBank() view returns (address)',
   'function portal() view returns (address)',
   'function token() view returns (address)',
   'function tokenBound() view returns (bool)',
   'function isGraduated() view returns (bool)',
-  'function nextLoanId() view returns (uint256)',
-  'function loans(uint256 loanId) view returns (address borrower, uint128 collateralTokens, uint128 debtBNB, uint64 openedAt, uint64 maturity, bool active)',
+  'function graduatedLatched() view returns (bool)',
+  'function currentVenue() view returns (uint8)',
+  'function graduatedVenue() view returns (uint8)',
+  'function graduatedV3Pool() view returns (address)',
+  'function graduatedV3Fee() view returns (uint24)',
   'function activeAuction() view returns (uint64 id, uint64 startBlock, uint16 decayLambdaBps, uint16 panicFloorBoostBps, uint128 bnbPayout, uint128 startTokens, uint128 minTokensFloor, bool active)',
+  'function lastOracleBlock() view returns (uint64)',
+  'function emaObsBlock() view returns (uint64)',
+  'function emaObsSpotWei() view returns (uint256)',
+  'function lastPaidPokeBlock() view returns (uint64)',
   'function provableFloorPrice() view returns (uint256)',
+  'function floorReserveBNB() view returns (uint256)',
   'function effectiveCirculating() view returns (uint256)',
-  'function effectiveLtvBps() view returns (uint16)',
   'function observedBurnTaxBps() view returns (uint16)',
+  'function totalAccountedWei() view returns (uint256)',
   'function solvencyInvariantCheck() view returns (bool ok, uint256 rawBalance, uint256 accounted)',
-  'function stats() view returns (uint256 totalTaxSyncedWei, uint256 totalGatlingBnbSpent, uint256 totalGatlingTokensBurned, uint256 totalAuctionBnbPaid, uint256 totalAuctionTokensBurned, uint256 totalDefaultedTokensBurned, uint256 totalGasReimbursedWei, uint256 totalCallerBountyWei, uint256 pulseCount)',
-  'function vaultTelemetry() view returns (tuple(address tokenAddr, bool bound, bool graduated, uint256 rawBalanceWei, uint256 pendingTax, uint256 auctionFree, uint256 auctionLocked, uint256 gatlingReserve, uint256 floorReserve, uint256 gasTank, uint256 totalActiveDebt, uint256 floorPriceWei, uint256 spotPriceWei, uint256 emaPrice, uint256 effectiveCirc, uint256 brainEpoch, bytes32 brainSynapseHash, uint16 burnSplitBps, uint16 auctionDecayLambdaBps, uint16 surgeAggressionBps, uint16 antiMevMaxSlippageBps, bool auctionActive, uint256 auctionReqTokens))',
+  'function stats() view returns (uint256 totalTaxSyncedWei, uint256 totalGatlingBnbSpent, uint256 totalGatlingTokensBurned, uint256 totalAuctionBnbPaid, uint256 totalAuctionTokensBurned, uint256 totalFlashBurnAuctions, uint256 totalFloorForwardedWei, uint256 totalGasReimbursedWei, uint256 totalCallerBountyWei, uint256 pulseCount)',
+  'function vaultTelemetry() view returns (tuple(address tokenAddr, bool bound, bool graduated, uint8 venue, uint256 rawBalanceWei, uint256 pendingTax, uint256 auctionFree, uint256 auctionLocked, uint256 gatlingReserve, uint256 floorReserve, uint256 gasTank, uint256 totalActiveDebt, uint256 floorPriceWei, uint256 spotPriceWei, uint256 emaPrice, uint256 effectiveCirc, uint256 brainEpoch, uint8 brainRegimeCode, bytes32 brainSynapseHash, uint16 burnSplitBps, uint16 auctionDecayLambdaBps, uint16 surgeAggressionBps, uint16 antiMevMaxSlippageBps, bool auctionActive, uint256 auctionReqTokens))',
   'function previewPulsePayout(uint256 estGasUsed, uint256 gasPriceWei) view returns (tuple(bool canPulse, uint256 availableTaxWei, uint256 projectedStrikeBnb, uint256 expectedReimburseWei, uint256 expectedBountyWei, uint256 expectedTotalPayoutWei, uint256 estTxCostWei, bool isProfitPositive))',
   'function computePulsePQDigest(address caller, uint256 minTokensOut, uint8 maxRounds, uint64 deadline) view returns (bytes32)',
   'function pulseNeuralBurn(uint256 minTokensOut, uint8 maxRounds) returns (uint256 totalBurnedDead, uint256 totalSpentBnb, uint256 callerPayoutWei)',
   'function pulseNeuralBurnPQ(uint256 minTokensOut, uint8 maxRounds, uint64 deadline, bytes mlPubKey, bytes mlSig) returns (uint256 totalBurnedDead, uint256 totalSpentBnb, uint256 callerPayoutWei)',
-  'function defaultAndBurn(uint256 loanId) returns (uint256 burnedDead, uint256 callerBountyWei, uint256 floorAfter)',
   'function openBurnAuction() returns (uint64 auctionId)',
-  'function recycleStaleAuction() returns (uint64 newAuctionId)',
+  'function recycleStaleAuction() returns (uint64 newAuctionId, uint256 reimburseWei)',
+  'function fillBurnAuction(uint256 maxTokensIn, address recipient) returns (uint256 tokensBurnedDead, uint256 bnbPaid)',
+  'function flashFillBurnAuction(address receiver, bytes data) returns (uint256 actualBurned, uint256 bnbPayout)',
   'function pokeOracle() returns (uint256 newEmaPriceWei)',
   'function syncTax()',
   'function bindToken(address token_)',
-  'event NeuralPulseExecuted(uint256 indexed pulseId, address indexed caller, bool graduatedDex, uint8 roundsRun, uint256 bnbSpent, uint256 tokensBurnedDead, uint256 payoutToCallerWei, uint256 newFloorPriceWei)',
+  'event NeuralPulseExecuted(uint256 indexed pulseId, address indexed caller, uint8 venue, uint8 roundsRun, uint256 bnbSpent, uint256 tokensBurnedDead, uint256 payoutToCallerWei, uint256 newFloorPriceWei)',
   'event GasTankReimbursed(address indexed caller, uint256 gasUsed, uint256 effectiveGasPrice, uint256 reimburseWei, uint256 bountyWei, uint256 fromTankWei, uint256 fromTaxWei)',
-  'event LoanDefaultedAndBurned(uint256 indexed loanId, address indexed caller, uint256 tokensBurnedDead, uint128 debtCancelled, uint256 callerBountyWei, uint256 floorBeforeWei, uint256 floorAfterWei, bool autoOpenedAuction)',
   'event BurnAuctionOpened(uint64 indexed auctionId, uint128 bnbPayout, uint128 startTokens, uint128 minTokensFloor, uint16 decayLambdaBps, uint16 panicFloorBoostBps)',
-  'event OraclePoked(uint256 spotPriceWei, uint256 newEmaPriceWei, uint256 blockNumber)',
-  'event StaleAuctionRecycled(uint64 indexed oldAuctionId, uint128 refundedBnb, uint64 indexed newAuctionId)',
+  'event BurnAuctionFilled(uint64 indexed auctionId, address indexed filler, address indexed recipient, uint256 tokensBurnedDead, uint256 bnbPaid, uint32 fillLatencyBlocks, uint256 newFloorPriceWei)',
+  'event FlashBurnAuctionFilled(uint64 indexed auctionId, address indexed caller, address indexed receiver, uint256 tokensBurnedDead, uint256 bnbPaid, uint32 fillLatencyBlocks, uint256 newFloorPriceWei)',
+  'event OraclePoked(uint256 spotPriceWei, uint256 newEmaPriceWei, uint256 blockNumber, uint256 reimburseWei)',
+  'event StaleAuctionRecycled(uint64 indexed oldAuctionId, uint128 refundedBnb, uint64 indexed newAuctionId, uint256 reimburseWei)',
 ];
+
+export const VAULT_MIN_ABI = VAULT_V3_MIN_ABI;
+
+export function priceWeiFromSqrtPriceX96(sqrtPriceX96, tokenIsToken0) {
+  const s = BigInt(sqrtPriceX96 || 0n);
+  if (s <= 0n) return 0n;
+  const q192 = 1n << 192n;
+  const s2 = s * s;
+  if (tokenIsToken0) {
+    return (s2 * 10n ** 18n) / q192;
+  }
+  if (s2 === 0n) return 0n;
+  return (q192 * 10n ** 18n) / s2;
+}
 
 // ---------------------------------------------------------------------------
 // Environment Hygiene & File Utilities
@@ -717,8 +801,11 @@ export async function estimateGasWithBuffer(
 }
 
 /**
- * Computes non-trivial anti-MEV `minTokensOut` via live Flap Portal (`quoteExactInput`)
- * or PancakeSwap V2 (`getAmountsOut`), falling back to on-chain `emaPrice`/`spotPrice`.
+ * Computes non-trivial anti-MEV `minTokensOut` across all 3 SynapseQ V3 venues:
+ *  - venue 0 (`FLAP_CURVE`): Flap Portal `quoteExactInput`
+ *  - venue 1 (`PANCAKE_V2`): PancakeSwap V2 `getAmountsOut`
+ *  - venue 2 (`PANCAKE_V3`): PancakeSwap V3 pool `slot0()` / on-chain spotPrice with fee-tier adjustment
+ * Falls back cleanly to on-chain `emaPrice`/`spotPrice` if router/portal quote is unavailable.
  * Never returns a hardcoded 1-wei slippage placeholder when price data is available.
  */
 export async function quoteBscBuyMinOut({
@@ -726,11 +813,14 @@ export async function quoteBscBuyMinOut({
   tokenAddress,
   spendBnbWei,
   graduated = false,
+  venue = null,
+  v3PoolAddress = null,
+  v3FeeTier = 2500,
   slippageBps = 500n,
   spotPriceWei = 0n,
   emaPriceWei = 0n,
   portalAddress = BSC.portal,
-  pancakeRouterAddress = BSC.pancakeRouter,
+  pancakeRouterAddress = BSC.pancakeV2Router,
   wbnbAddress = BSC.wbnb,
   urls = null,
 }) {
@@ -739,11 +829,23 @@ export async function quoteBscBuyMinOut({
   if (spend <= 0n) throw new Error('spendBnbWei must be > 0');
   if (slip >= 5_000n) throw new Error('slippageBps must be < 5000');
 
+  const resolvedVenue =
+    venue !== null && venue !== undefined
+      ? Number(venue)
+      : graduated
+        ? DEX_VENUE.PANCAKE_V2
+        : DEX_VENUE.FLAP_CURVE;
+
   let expectedTokens = 0n;
-  let rail = graduated ? 'PANCAKE_V2_OUTER' : 'FLAP_PORTAL_INNER';
+  let rail =
+    resolvedVenue === DEX_VENUE.PANCAKE_V3
+      ? 'PANCAKE_V3_OUTER'
+      : resolvedVenue === DEX_VENUE.PANCAKE_V2
+        ? 'PANCAKE_V2_OUTER'
+        : 'FLAP_PORTAL_INNER';
   let rpc = null;
 
-  if (!graduated && rpcPool && tokenAddress && tokenAddress !== ethers.ZeroAddress) {
+  if (resolvedVenue === DEX_VENUE.FLAP_CURVE && rpcPool && tokenAddress && tokenAddress !== ethers.ZeroAddress) {
     try {
       const pIface = new ethers.Interface(PORTAL_ABI);
       const data = pIface.encodeFunctionData('quoteExactInput', [
@@ -756,7 +858,7 @@ export async function quoteBscBuyMinOut({
         rpc = res.url;
       }
     } catch {}
-  } else if (graduated && rpcPool && tokenAddress && tokenAddress !== ethers.ZeroAddress) {
+  } else if (resolvedVenue === DEX_VENUE.PANCAKE_V2 && rpcPool && tokenAddress && tokenAddress !== ethers.ZeroAddress) {
     try {
       const rIface = new ethers.Interface(PANCAKE_ROUTER_ABI);
       const data = rIface.encodeFunctionData('getAmountsOut', [
@@ -770,6 +872,34 @@ export async function quoteBscBuyMinOut({
         rpc = res.url;
       }
     } catch {}
+  } else if (resolvedVenue === DEX_VENUE.PANCAKE_V3) {
+    let v3PriceWei = 0n;
+    let feeBps = BigInt(Math.ceil(Number(v3FeeTier || 2500) / 100));
+    if (rpcPool && v3PoolAddress && v3PoolAddress !== ethers.ZeroAddress && tokenAddress && tokenAddress !== ethers.ZeroAddress) {
+      try {
+        const poolIface = new ethers.Interface(PANCAKE_V3_POOL_MIN_ABI);
+        const poolAddr = ethers.getAddress(v3PoolAddress);
+        const [t0Res, feeRes, slot0Res] = await Promise.all([
+          rpcPool.call('eth_call', [{ to: poolAddr, data: poolIface.encodeFunctionData('token0', []) }, 'latest'], { urls }),
+          rpcPool.call('eth_call', [{ to: poolAddr, data: poolIface.encodeFunctionData('fee', []) }, 'latest'], { urls }),
+          rpcPool.call('eth_call', [{ to: poolAddr, data: poolIface.encodeFunctionData('slot0', []) }, 'latest'], { urls }),
+        ]);
+        const t0 = String(poolIface.decodeFunctionResult('token0', t0Res.result)[0] || '');
+        const feeVal = Number(poolIface.decodeFunctionResult('fee', feeRes.result)[0] || v3FeeTier || 2500);
+        const slot0 = poolIface.decodeFunctionResult('slot0', slot0Res.result);
+        const sqrtPriceX96 = BigInt(slot0.sqrtPriceX96 ?? slot0[0] ?? 0n);
+        feeBps = BigInt(Math.ceil(feeVal / 100));
+        v3PriceWei = priceWeiFromSqrtPriceX96(sqrtPriceX96, t0.toLowerCase() === ethers.getAddress(tokenAddress).toLowerCase());
+        if (v3PriceWei > 0n) rpc = slot0Res.url;
+      } catch {}
+    }
+    const spotRef = v3PriceWei > 0n ? v3PriceWei : BigInt(spotPriceWei || 0n);
+    const refPrice = spotRef > 0n ? spotRef : BigInt(emaPriceWei || 0n);
+    if (refPrice > 0n) {
+      const feeAdjBps = feeBps < 5_000n ? 10_000n - feeBps : 9_900n;
+      expectedTokens = (spend * 10n ** 18n * feeAdjBps) / (refPrice * 10_000n);
+      if (v3PriceWei === 0n) rail = 'PANCAKE_V3_OUTER_ORACLE_FALLBACK';
+    }
   }
 
   // Fallback to on-chain telemetry price if router/portal quote unavailable
@@ -792,6 +922,7 @@ export async function quoteBscBuyMinOut({
 
   return {
     rail,
+    venue: resolvedVenue,
     rpc,
     spendBnbWei: spend,
     slippageBps: slip,

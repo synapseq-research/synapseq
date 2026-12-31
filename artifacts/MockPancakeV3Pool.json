@@ -1,0 +1,173 @@
+{
+  "contractName": "MockPancakeV3Pool",
+  "sourceName": "test/BscForkMocks.sol",
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "optimizerRuns": 200,
+  "viaIR": false,
+  "evmVersion": "cancun",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "tokenA",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "tokenB",
+          "type": "address"
+        },
+        {
+          "internalType": "uint24",
+          "name": "fee_",
+          "type": "uint24"
+        },
+        {
+          "internalType": "uint160",
+          "name": "initSqrtPriceX96",
+          "type": "uint160"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "fee",
+      "outputs": [
+        {
+          "internalType": "uint24",
+          "name": "",
+          "type": "uint24"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "liquidity",
+      "outputs": [
+        {
+          "internalType": "uint128",
+          "name": "",
+          "type": "uint128"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint128",
+          "name": "nextLiquidity",
+          "type": "uint128"
+        }
+      ],
+      "name": "setLiquidity",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint160",
+          "name": "nextSqrtPriceX96",
+          "type": "uint160"
+        }
+      ],
+      "name": "setSqrtPriceX96",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "slot0",
+      "outputs": [
+        {
+          "internalType": "uint160",
+          "name": "sqrtPriceX96_",
+          "type": "uint160"
+        },
+        {
+          "internalType": "int24",
+          "name": "tick",
+          "type": "int24"
+        },
+        {
+          "internalType": "uint16",
+          "name": "observationIndex",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint16",
+          "name": "observationCardinality",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint16",
+          "name": "observationCardinalityNext",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint32",
+          "name": "feeProtocol",
+          "type": "uint32"
+        },
+        {
+          "internalType": "bool",
+          "name": "unlocked",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "sqrtPriceX96",
+      "outputs": [
+        {
+          "internalType": "uint160",
+          "name": "",
+          "type": "uint160"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "token0",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "token1",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x60e060405234801561000f575f5ffd5b506040516103f23803806103f283398101604081905261002e916100bf565b826001600160a01b0316846001600160a01b03161061004e578284610051565b83835b6001600160a01b0390811660a05290811660805262ffffff90921660c0525f8054919092166001600160a01b03199091161790555050600180546001600160801b03191669d3c21bcecceda1000000179055610122565b6001600160a01b03811681146100bc575f5ffd5b50565b5f5f5f5f608085870312156100d2575f5ffd5b84516100dd816100a8565b60208601519094506100ee816100a8565b604086015190935062ffffff81168114610106575f5ffd5b6060860151909250610117816100a8565b939692955090935050565b60805160a05160c0516102a761014b5f395f6101e801525f6101c101525f608e01526102a75ff3fe608060405234801561000f575f5ffd5b5060043610610085575f3560e01c80638db791d2116100585780638db791d21461017b578063c9c32f2a1461018d578063d21220a7146101bc578063ddca3f43146101e3575f5ffd5b80630dfe1681146100895780631a686502146100cd5780633850c7bd146100f85780633d718da014610140575b5f5ffd5b6100b07f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b6001546100e0906001600160801b031681565b6040516001600160801b0390911681526020016100c4565b5f8054604080516001600160a01b0390921682526020820183905281018290526001606082018190526080820181905260a082019290925260c081019190915260e0016100c4565b61017961014e36600461021e565b600180546fffffffffffffffffffffffffffffffff19166001600160801b0392909216919091179055565b005b5f546100b0906001600160a01b031681565b61017961019b36600461024b565b5f80546001600160a01b0319166001600160a01b0392909216919091179055565b6100b07f000000000000000000000000000000000000000000000000000000000000000081565b61020a7f000000000000000000000000000000000000000000000000000000000000000081565b60405162ffffff90911681526020016100c4565b5f6020828403121561022e575f5ffd5b81356001600160801b0381168114610244575f5ffd5b9392505050565b5f6020828403121561025b575f5ffd5b81356001600160a01b0381168114610244575f5ffdfea26469706673582212204d03483daec580e5ccbc33ae5e7dcc9e31fb5ce7c442da8ef251de2ce2bb970e64736f6c634300081e0033",
+  "deployedBytecode": "0x608060405234801561000f575f5ffd5b5060043610610085575f3560e01c80638db791d2116100585780638db791d21461017b578063c9c32f2a1461018d578063d21220a7146101bc578063ddca3f43146101e3575f5ffd5b80630dfe1681146100895780631a686502146100cd5780633850c7bd146100f85780633d718da014610140575b5f5ffd5b6100b07f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b6001546100e0906001600160801b031681565b6040516001600160801b0390911681526020016100c4565b5f8054604080516001600160a01b0390921682526020820183905281018290526001606082018190526080820181905260a082019290925260c081019190915260e0016100c4565b61017961014e36600461021e565b600180546fffffffffffffffffffffffffffffffff19166001600160801b0392909216919091179055565b005b5f546100b0906001600160a01b031681565b61017961019b36600461024b565b5f80546001600160a01b0319166001600160a01b0392909216919091179055565b6100b07f000000000000000000000000000000000000000000000000000000000000000081565b61020a7f000000000000000000000000000000000000000000000000000000000000000081565b60405162ffffff90911681526020016100c4565b5f6020828403121561022e575f5ffd5b81356001600160801b0381168114610244575f5ffd5b9392505050565b5f6020828403121561025b575f5ffd5b81356001600160a01b0381168114610244575f5ffdfea26469706673582212204d03483daec580e5ccbc33ae5e7dcc9e31fb5ce7c442da8ef251de2ce2bb970e64736f6c634300081e0033",
+  "storageLayout": null
+}

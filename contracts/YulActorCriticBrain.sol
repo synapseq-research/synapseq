@@ -3,16 +3,9 @@ pragma solidity 0.8.30;
 
 import {DualPQHookeVerifier} from "./DualPQHookeVerifier.sol";
 
-/// @title YulActorCriticBrain — In-EVM Packed-INT16 Yul Actor-Critic Online RL Engine (SYNAPSE-PQ27)
-/// @notice Autonomous on-chain neural policy engine for SYNAPSE-PQ27:
-///         - 16x Bit-Packed INT16 SIMD Storage (15 core parameter slots + GRU-lite h_t + EMA x_t + PQ trust-region anchor)
-///         - Pure Yul (`assembly`) zero-symmetric (`sdiv`, `f(-x) == -f(x)`) Q12 matrix multiply, 16-bit `signextend`,
-///           LeakyReLU(1/4), GRU-lite EMA, TD(0) temporal alignment with `h_{t-1}`, and Huber-clipped online learning
-///         - Actor Trust-Region Manifold (`|w - wAnchor| <= 256`, `|b - bAnchor| <= 192` + L2 restoring pull + signed
-///           action-direction modulation with inverted slippage risk sign): mathematically prevents blind same-sign
-///           saturation to 12% slippage even after 2,000+ consecutive extreme rewards!
-///         - Anti-poisoning smoothing & step-clamping enforced on ALL paths (evolve, cooldown fast-path, and `inferSmoothed`)
-///         - On-chain 5-rule / 4-scenario anti-regression benchmark spanning distinct burn progress `x[4]` regimes
+/// @title YulActorCriticBrain
+/// @notice In-EVM bit-packed INT16 Yul Actor-Critic online RL engine with PQ-anchored trust-region
+///         adaptation, human-readable regime telemetry, and an 8-epoch packed experience replay ring.
 contract YulActorCriticBrain {
     int256 public constant Q12 = 4096;
     int256 public constant W_MIN = -8192; // -2.0 in Q12
@@ -34,6 +27,12 @@ contract YulActorCriticBrain {
     uint16 public constant MIN_SLIPPAGE_BPS = 100;
     uint16 public constant MAX_SLIPPAGE_BPS = 1200;
 
+    uint8 public constant REGIME_BALANCED = 0;
+    uint8 public constant REGIME_BULL_OVERDRIVE = 1;
+    uint8 public constant REGIME_ANTI_DUMP_SURGE = 2;
+    uint8 public constant REGIME_MEV_LOCKDOWN = 3;
+    uint8 public constant REGIME_DRY_CONSERVE = 4;
+
     bytes32 public constant ACTION_DEEP_WEIGHTS_UPGRADE = keccak256("SYNAPSE_PQ27_DEEP_WEIGHTS_UPGRADE");
 
     // Lower 80 bits of _b2 hold 5 int16 output biases; bits [80..95] hold lastV; bits [96..191] hold lastBlk & epoch
@@ -48,26 +47,42 @@ contract YulActorCriticBrain {
         int32 criticValueQ12; // V(s_t) in Q12
     }
 
+    struct ReplayEntry {
+        uint40 blockNum;
+        uint48 epoch;
+        uint8 regimeCode;
+        int16 rewardQ12;
+        int16 criticVQ12;
+        uint16 burnSplitBps;
+        uint16 surgeBps;
+        uint16 slipBps;
+        uint16 lambdaBps;
+        int16 floorDeltaBps;
+    }
+
     // -------------------------------------------------------------------------
-    // EXACT 15-SLOT BIT-PACKED INT16 NEURAL PARAMETERS + STATE + PQ ANCHOR
-    // (All Yul reads/writes use symbolic `.slot` — zero hardcoded slot numbers!)
+    // Slots 0..22: Bit-packed INT16 neural parameters, recurrent state, and PQ anchor
+    // (Preserved in exact slot order; all Yul reads/writes use symbolic `.slot`.)
     // -------------------------------------------------------------------------
-    uint256[8] private _w1; // 128 input->hidden int16 weights (8 slots)
-    uint256 private _b1; // 16 hidden int16 biases (1 slot)
-    uint256[5] private _w2; // 80 hidden->output int16 weights (5 slots: 0..3 Actor, 4 Critic)
-    uint256 private _b2; // 5 output biases + packed lastV + lastEvolveBlock + epoch (1 slot)
+    uint256[8] private _w1; // slots 0..7: 128 input->hidden int16 weights
+    uint256 private _b1; // slot 8: 16 hidden int16 biases
+    uint256[5] private _w2; // slots 9..13: 80 hidden->output int16 weights (0..3 Actor, 4 Critic)
+    uint256 private _b2; // slot 14: 5 output biases + packed lastV + lastEvolveBlock + epoch
 
-    uint256 private _hPrev; // 16 int16 GRU-lite recurrent hidden state h_{t-1}
-    uint256 private _xEma; // 8 int16 EMA-smoothed features + bit 128 init flag
+    uint256 private _hPrev; // slot 15: 16 int16 GRU-lite recurrent hidden state h_{t-1}
+    uint256 private _xEma; // slot 16: 8 int16 EMA-smoothed features + bit 128 init flag
 
-    // Dual-PQ verified anchor manifold constraining online Actor adaptation
-    uint256[5] private _w2Anchor;
-    uint256 private _b2Anchor;
+    uint256[5] private _w2Anchor; // slots 17..21: Dual-PQ verified anchor weights
+    uint256 private _b2Anchor; // slot 22: Dual-PQ verified anchor biases
 
+    // Appended state (slots 23+)
     DualPQHookeVerifier public immutable pqVerifier;
     address public immutable bootstrapper;
     address public vault;
     bool public vaultBound;
+    uint8 public replayCursor;
+    uint8 public lastRegimeCode;
+    uint256[8] private _replayRing;
 
     event VaultBound(address indexed vault);
     event NeuralSynapseEvolved(
@@ -78,6 +93,16 @@ contract YulActorCriticBrain {
         uint16 burnSplitBps,
         uint16 surgeMultBps,
         uint16 auctionLambdaBps
+    );
+    event NeuralDecisionTelemetry(
+        uint48 indexed epoch,
+        uint8 indexed regimeCode,
+        int16 rewardQ12,
+        int16 criticVQ12,
+        uint16 burnSplitBps,
+        uint16 surgeAggressionBps,
+        uint16 antiMevMaxSlippageBps,
+        uint16 auctionDecayLambdaBps
     );
     event DeepWeightsUpgradedPQ(
         uint256 indexed dualEpoch,
@@ -124,7 +149,7 @@ contract YulActorCriticBrain {
         _b2 = cleanB2 | (uint256(1) << 144);
     }
 
-    /// @notice One-time irreversible binding of the authorized `NeuroQuantumFlapVaultV2` contract.
+    /// @notice One-time irreversible binding of the authorized vault contract.
     function bindVault(address vault_) external {
         if (msg.sender != bootstrapper) revert OnlyBootstrapper();
         if (vaultBound) revert AlreadyBound();
@@ -141,6 +166,12 @@ contract YulActorCriticBrain {
             lastEvolveBlk := and(shr(96, word), 0xffffffffffff)
             epochNum := and(shr(144, word), 0xffffffffffff)
         }
+    }
+
+    function brainSnapshot() external view returns (uint48 ep, uint8 regime, bytes32 synHash) {
+        (ep,,) = rlMeta();
+        regime = lastRegimeCode;
+        synHash = synapseHash();
     }
 
     function epoch() external view returns (uint256) {
@@ -164,6 +195,56 @@ contract YulActorCriticBrain {
 
     function smoothedFeaturesWord() external view returns (uint256) {
         return _xEma;
+    }
+
+    function regimeLabelFor(uint8 code) public pure returns (string memory) {
+        if (code == REGIME_BULL_OVERDRIVE) return "BULL_OVERDRIVE";
+        if (code == REGIME_ANTI_DUMP_SURGE) return "ANTI_DUMP_SURGE";
+        if (code == REGIME_MEV_LOCKDOWN) return "MEV_LOCKDOWN";
+        if (code == REGIME_DRY_CONSERVE) return "DRY_CONSERVE";
+        return "BALANCED";
+    }
+
+    /// @notice Human-readable on-chain telemetry snapshot for explorer read views.
+    function currentRegimeTelemetry()
+        external
+        view
+        returns (
+            uint8 regimeCode,
+            string memory regimeLabel,
+            uint48 currentEpoch,
+            int16 lastCriticVQ12,
+            NeuralPolicy memory lastPolicy,
+            bytes32 currentSynapseHash
+        )
+    {
+        regimeCode = lastRegimeCode;
+        regimeLabel = regimeLabelFor(regimeCode);
+        (currentEpoch,, lastCriticVQ12) = rlMeta();
+        currentSynapseHash = synapseHash();
+
+        uint8 latestIdx = (replayCursor + 7) & 7;
+        uint256 latestWord = _replayRing[latestIdx];
+        if (latestWord != 0) {
+            ReplayEntry memory e = _unpackReplayWord(latestWord);
+            lastPolicy = NeuralPolicy({
+                burnSplitBps: e.burnSplitBps,
+                auctionDecayLambdaBps: e.lambdaBps,
+                surgeAggressionBps: e.surgeBps,
+                antiMevMaxSlippageBps: e.slipBps,
+                criticValueQ12: int32(e.criticVQ12)
+            });
+        } else {
+            lastPolicy = _unpackPolicy(_yulForwardStorage(_xEma & ((uint256(1) << 128) - 1), _hPrev));
+        }
+    }
+
+    /// @notice Returns the 8-slot circular replay buffer of recent evolution epochs and the next write cursor.
+    function getReplayHistory() external view returns (ReplayEntry[8] memory entries, uint8 cursor) {
+        cursor = replayCursor;
+        for (uint256 i = 0; i < 8; ++i) {
+            entries[i] = _unpackReplayWord(_replayRing[i]);
+        }
     }
 
     function getPackedWeights()
@@ -220,6 +301,21 @@ contract YulActorCriticBrain {
         external
         returns (NeuralPolicy memory policy, bool evolved, int32 tdErrorQ12)
     {
+        return _evolveAndInferEntry(rawX, rawRewardQ12, 0);
+    }
+
+    /// @notice Vault-only online forward inference + TD(0) evolution recording realized floor delta in the replay ring.
+    function evolveAndInferWithFloor(int16[8] calldata rawX, int32 rawRewardQ12, int16 floorDeltaBps)
+        external
+        returns (NeuralPolicy memory policy, bool evolved, int32 tdErrorQ12)
+    {
+        return _evolveAndInferEntry(rawX, rawRewardQ12, floorDeltaBps);
+    }
+
+    function _evolveAndInferEntry(int16[8] calldata rawX, int32 rawRewardQ12, int16 floorDeltaBps)
+        internal
+        returns (NeuralPolicy memory policy, bool evolved, int32 tdErrorQ12)
+    {
         if (msg.sender != vault) revert OnlyVault();
 
         uint256 b2Word = _b2;
@@ -237,11 +333,11 @@ contract YulActorCriticBrain {
             return (policy, false, 0);
         }
 
-        (policy, tdErrorQ12) = _runEvolveBranch(rawPacked, rawRewardQ12, b2Word);
+        (policy, tdErrorQ12) = _runEvolveBranch(rawPacked, rawRewardQ12, b2Word, floorDeltaBps);
         evolved = true;
     }
 
-    function _runEvolveBranch(uint256 rawPacked, int32 rawRewardQ12, uint256 b2Word)
+    function _runEvolveBranch(uint256 rawPacked, int32 rawRewardQ12, uint256 b2Word, int16 floorDeltaBps)
         internal
         returns (NeuralPolicy memory policy, int32 tdErrorQ12)
     {
@@ -256,9 +352,12 @@ contract YulActorCriticBrain {
         policy = _unpackPolicy(outPack);
         tdErrorQ12 = int32(tdErr);
 
-        uint256 nextEpoch = ((b2Word >> 144) & 0xffffffffffff) + 1;
+        uint48 nextEpoch = uint48(((b2Word >> 144) & 0xffffffffffff) + 1);
+        uint8 regime = _classifyRegime(xSmoothed, policy);
+        _recordReplayAndEmitTelemetry(nextEpoch, regime, int16(reward), floorDeltaBps, policy);
+
         emit NeuralSynapseEvolved(
-            nextEpoch,
+            uint256(nextEpoch),
             tdErrorQ12,
             int32(reward),
             newHash,
@@ -266,6 +365,84 @@ contract YulActorCriticBrain {
             policy.surgeAggressionBps,
             policy.auctionDecayLambdaBps
         );
+    }
+
+    function _recordReplayAndEmitTelemetry(
+        uint48 nextEpoch,
+        uint8 regime,
+        int16 rew16,
+        int16 floorDeltaBps,
+        NeuralPolicy memory p
+    ) internal {
+        int16 crit16 = int16(p.criticValueQ12);
+        uint8 idx = replayCursor;
+        uint256 word = uint256(uint40(block.number));
+        word |= uint256(nextEpoch) << 40;
+        word |= uint256(regime) << 88;
+        word |= uint256(uint16(rew16)) << 96;
+        word |= uint256(uint16(crit16)) << 112;
+        word |= uint256(p.burnSplitBps) << 128;
+        word |= uint256(p.surgeAggressionBps) << 144;
+        word |= uint256(p.antiMevMaxSlippageBps) << 160;
+        word |= uint256(p.auctionDecayLambdaBps) << 176;
+        word |= uint256(uint16(floorDeltaBps)) << 192;
+        _replayRing[idx] = word;
+        replayCursor = (idx + 1) & 7;
+        lastRegimeCode = regime;
+
+        emit NeuralDecisionTelemetry(
+            nextEpoch,
+            regime,
+            rew16,
+            crit16,
+            p.burnSplitBps,
+            p.surgeAggressionBps,
+            p.antiMevMaxSlippageBps,
+            p.auctionDecayLambdaBps
+        );
+    }
+
+    function _classifyRegime(uint256 xSmoothed, NeuralPolicy memory p) internal pure returns (uint8) {
+        int256 x0;
+        int256 x1;
+        int256 x2;
+        int256 x3;
+        int256 x6;
+        int256 x7;
+        assembly {
+            x0 := signextend(1, xSmoothed)
+            x1 := signextend(1, shr(16, xSmoothed))
+            x2 := signextend(1, shr(32, xSmoothed))
+            x3 := signextend(1, shr(48, xSmoothed))
+            x6 := signextend(1, shr(96, xSmoothed))
+            x7 := signextend(1, shr(112, xSmoothed))
+        }
+        if (p.antiMevMaxSlippageBps <= 300 && (x1 >= 1200 || x6 >= 1200)) {
+            return REGIME_MEV_LOCKDOWN;
+        }
+        if (p.surgeAggressionBps >= 15_000 && (x2 >= 800 || x0 <= -400)) {
+            return REGIME_ANTI_DUMP_SURGE;
+        }
+        if (p.auctionDecayLambdaBps >= 100 && (x7 >= 400 || x3 <= 800)) {
+            return REGIME_DRY_CONSERVE;
+        }
+        if (p.burnSplitBps >= 6600 && (x0 >= 400 || x6 >= 400)) {
+            return REGIME_BULL_OVERDRIVE;
+        }
+        return REGIME_BALANCED;
+    }
+
+    function _unpackReplayWord(uint256 word) internal pure returns (ReplayEntry memory e) {
+        e.blockNum = uint40(word & 0xffffffffff);
+        e.epoch = uint48((word >> 40) & 0xffffffffffff);
+        e.regimeCode = uint8((word >> 88) & 0xff);
+        e.rewardQ12 = int16(uint16((word >> 96) & 0xffff));
+        e.criticVQ12 = int16(uint16((word >> 112) & 0xffff));
+        e.burnSplitBps = uint16((word >> 128) & 0xffff);
+        e.surgeBps = uint16((word >> 144) & 0xffff);
+        e.slipBps = uint16((word >> 160) & 0xffff);
+        e.lambdaBps = uint16((word >> 176) & 0xffff);
+        e.floorDeltaBps = int16(uint16((word >> 192) & 0xffff));
     }
 
     /// @notice Pure Yul forward pass + `h_{t-1}`-aligned zero-symmetric (`sdiv`) TD(0) online synaptic update
@@ -307,7 +484,6 @@ contract YulActorCriticBrain {
                     acc := add(acc, mul(signextend(1, shr(shift, mload(add(hashBuf, 0xc0)))), mload(add(xBase, 0xc0))))
                     acc := add(acc, mul(signextend(1, shr(shift, mload(add(hashBuf, 0xe0)))), mload(add(xBase, 0xe0))))
 
-                    // Zero-symmetric truncation toward zero (f(-x) == -f(x))
                     let z := add(signextend(1, shr(shift, b1Word)), sdiv(acc, 4096))
                     if slt(z, 0) { z := sdiv(z, 4) }
                     let hVal := sdiv(add(mul(3, z), signextend(1, shr(shift, hPrevWord))), 4)
@@ -318,7 +494,6 @@ contract YulActorCriticBrain {
                     hNewPacked := or(hNewPacked, shl(shift, and(hVal, 0xffff)))
                 }
                 sstore(_hPrev.slot, hNewPacked)
-                // Genesis epoch bootstrap when hPrevWord == 0
                 if iszero(hGradWord) { hGradWord := hNewPacked }
             }
 
@@ -353,7 +528,6 @@ contract YulActorCriticBrain {
             if sgt(currV, 16384) { currV := 16384 }
             if slt(currV, sub(0, 16384)) { currV := sub(0, 16384) }
 
-            // TD(0) advantage error with zero-symmetric sdiv: delta_t = R_t + (7/8)*V(s_t) - V(s_{t-1})
             tdErr := sub(add(reward, sdiv(mul(7, currV), 8)), signextend(1, shr(80, b2Word)))
             let clippedTd := tdErr
             if sgt(clippedTd, 1024) { clippedTd := 1024 }
@@ -362,23 +536,17 @@ contract YulActorCriticBrain {
             let curEpoch := and(shr(144, b2Word), 0xffffffffffff)
             let kTarget := mod(curEpoch, 5)
 
-            // Update rotating output head kTarget with h_{t-1}:
-            // - Critic (k==4): unconstrained box [-8192, +8192]
-            // - Actor (k in 0..3): signed direction + inverted slippage risk (k==3) + PQ anchor trust-region ±256!
             {
                 let w2Old := mload(add(hashBuf, mul(add(9, kTarget), 0x20)))
                 let w2Anc := sload(add(_w2Anchor.slot, kTarget))
                 let isActor := lt(kTarget, 4)
 
-                // Compute signed TD modulation for Actor vs pure TD for Critic
                 let effTd := clippedTd
                 if isActor {
                     if eq(kTarget, 3) {
-                        // Slippage head: positive reward TIGHTENS slippage (inverted sign!)
                         effTd := sub(0, clippedTd)
                     }
                     if lt(kTarget, 3) {
-                        // Action-direction sign modulation: reinforce sign of taken action logit y_k
                         if slt(mload(add(yBase, mul(kTarget, 0x20))), 0) {
                             effTd := sub(0, clippedTd)
                         }
@@ -393,7 +561,6 @@ contract YulActorCriticBrain {
                     let dw := sdiv(mul(effTd, hjPrev), 65536)
 
                     if isActor {
-                        // Elastic L2 pull toward Dual-PQ anchor + hard trust-region [wAnc - 256, wAnc + 256]
                         let wAnc := signextend(1, shr(shift, w2Anc))
                         dw := add(dw, sdiv(sub(wAnc, wOld), 16))
                         if sgt(dw, 16) { dw := 16 }
@@ -420,7 +587,6 @@ contract YulActorCriticBrain {
                 mstore(add(hashBuf, mul(add(9, kTarget), 0x20)), w2New)
             }
 
-            // Update output biases in _b2 (Actor biases clamped within ±192 of _b2Anchor; Critic full box!)
             {
                 let b2Anc := sload(_b2Anchor.slot)
                 let dbBase := sdiv(clippedTd, 128)
@@ -607,7 +773,6 @@ contract YulActorCriticBrain {
                     let diff := sub(rawV, oldV)
                     if sgt(diff, 1024) { diff := 1024 }
                     if slt(diff, sub(0, 1024)) { diff := sub(0, 1024) }
-                    // Zero-symmetric sdiv(oldV + clampedTarget, 2)
                     let nextV := sdiv(add(oldV, add(oldV, diff)), 2)
                     smoothed := or(smoothed, shl(shift, and(nextV, 0xffff)))
                 }
@@ -883,23 +1048,23 @@ contract YulActorCriticBrain {
         NeuralPolicy memory pMev = _forwardMemory(w1M, b1M, w2M, b2M, _scenarioMev());
         NeuralPolicy memory pDry = _forwardMemory(w1M, b1M, w2M, b2M, _scenarioDry());
 
-        // Rule 1: -30% Flash Crash MUST trigger strong counter-attack (>= 1.8x surge & > Dry + 0.25x)
+        // Rule 1: -30% crash must trigger strong buyback surge (>= 1.8x and > dry + 0.25x)
         if (pCrash.surgeAggressionBps < 18_000 || pCrash.surgeAggressionBps < pDry.surgeAggressionBps + 2500) {
             revert BenchmarkRegressionFailed(1);
         }
-        // Rule 2: Crash MUST preserve iron floor backing (burnSplit <= 7000) & Bull >= 5500
+        // Rule 2: crash must preserve floor backing (burnSplit <= 7000) and bull >= 5500
         if (pCrash.burnSplitBps > 7000 || pBull.burnSplitBps < 5500) {
             revert BenchmarkRegressionFailed(2);
         }
-        // Rule 3: MEV Sandwich Spike MUST strictly tighten slippage (<= 5% and < Crash slippage)
+        // Rule 3: MEV spike must tighten slippage (<= 5% and strictly below crash slippage)
         if (pMev.antiMevMaxSlippageBps > 500 || pMev.antiMevMaxSlippageBps >= pCrash.antiMevMaxSlippageBps) {
             revert BenchmarkRegressionFailed(3);
         }
-        // Rule 4: Dry Sideways Chop MUST decay CGDA strictly faster than Bull (<= reverts!) & conserve ammo <= 1.8x
+        // Rule 4: dry market must decay CGDA strictly faster than bull and conserve ammo <= 1.8x
         if (pDry.auctionDecayLambdaBps <= pBull.auctionDecayLambdaBps || pDry.surgeAggressionBps > 18_000) {
             revert BenchmarkRegressionFailed(4);
         }
-        // Rule 5: Normal regimes MUST keep anti-MEV slippage <= 7% and bounded Critic state-values |V(s)| <= 4096
+        // Rule 5: normal regimes keep anti-MEV slippage <= 7% and bounded Critic state-values |V(s)| <= 4096
         if (
             pBull.antiMevMaxSlippageBps > 700 || pDry.antiMevMaxSlippageBps > 700 || pBull.criticValueQ12 > 4096
                 || pBull.criticValueQ12 < -4096 || pCrash.criticValueQ12 > 4096 || pCrash.criticValueQ12 < -4096

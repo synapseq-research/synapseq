@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
- * One-Click Immutable Deployer for SYNAPSE-PQ27 (`bsc-neuroquantum-vault-2027`) on BSC Mainnet (56):
+ * One-Click Immutable Deployer for SynapseQ V3 (`bsc-neuroquantum-vault-2027`) on BSC Mainnet (56):
  *   1) DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)
  *   2) YulActorCriticBrain(pqVerifier, bootstrapper, initW1[8], initB1, initW2[5], initB2)
- *   3) NeuroQuantumFlapVaultV2(brain, pqVerifier, portal, pancakeRouter, pancakeFactory, wbnb, bootstrapper)
- *   4) One-time irreversible `brain.bindVault(vault)` (plus optional `vault.bindToken(token)`)
+ *   3) SynapseFloorCreditBank(pqVerifier, portal, bootstrapper)
+ *   4) NeuroQuantumFlapVaultV3(VaultConfig) -> atomically deploys child SynapseUISchema at nonce 1
+ *   5) One-time irreversible `brain.bindVault(vault)`
+ *   6) Optional (when `--token` is passed): `creditBank.bindVaultAndToken(vault, token)` + `vault.bindToken(token)`
  *
  * Deployment Safety Invariants:
  *  - DEFAULT IS STRICT ZERO-SPEND `--dry-run` (NEVER auto-broadcasts real mainnet tx!).
  *  - Live mainnet broadcast requires BOTH `--live` (or `--broadcast`) AND `--confirm-mainnet`
  *    plus a 0600 `--key-file` or `BSC_PRIVATE_KEY`.
- *  - Generates/loads 0600 Dual Post-Quantum identity (ML-DSA-65 + SLH-DSA-128s) and writes
- *    `runtime/deployment.json` (0600, ZERO secret keys persisted in deployment.json).
- *  - Uses dynamic BSC gas price `max(eth_gasPrice * 1.2, 0.12 gwei)` (avoids excessive fixed gas floors).
+ *  - Dry-run writes `runtime/deployment-v3-dry-run.json` by default so prior live receipts are never clobbered;
+ *    live deploy writes `runtime/deployment-v3.json` (0600, ZERO secret keys persisted).
+ *  - Uses dynamic BSC gas price `max(eth_gasPrice * 1.2, 0.12 gwei)`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +22,8 @@ import {
   ethers,
   BSC,
   ARTIFACTS_DIR,
-  DEFAULT_DEPLOYMENT_FILE,
+  DEFAULT_V3_DEPLOYMENT_FILE,
+  DEFAULT_V3_DRY_RUN_FILE,
   sanitizeTmpDir,
   isMainEntry,
   parseCliArgs,
@@ -69,7 +72,7 @@ export function loadInitialWeights(weightsFile = DEFAULT_WEIGHTS_FILE) {
     throw new Error(`Missing b1/b2 biases in ${abs}`);
   }
   return {
-    schema: parsed.schema || 'SYNAPSE-PQ27-WEIGHTS-V2',
+    schema: parsed.schema || 'SYNAPSE-Q-V3-WEIGHTS',
     generation: parsed.generation ?? 1,
     packed: {
       w1: packed.w1.map((x) => BigInt(x).toString()),
@@ -85,40 +88,83 @@ export function loadInitialWeights(weightsFile = DEFAULT_WEIGHTS_FILE) {
   };
 }
 
+function calibratedDeployGasFallback(runtimeBytes, deployDataBytes, initOverheadGas) {
+  return 21_000n + BigInt(deployDataBytes) * 16n + BigInt(runtimeBytes) * 200n + BigInt(initOverheadGas);
+}
+
+async function probeDeployGasReadOnly(rpcPool, deployerAddr, deployData, fallbackGas, gasCap = 12_000_000) {
+  try {
+    const callRes = await rpcPool.call('eth_call', [
+      { from: deployerAddr, data: deployData, gas: ethers.toQuantity(gasCap) },
+      'latest',
+    ]);
+    const callOk = typeof callRes.result === 'string' && callRes.result.length > 2;
+    const est = await rpcPool.call('eth_estimateGas', [{ from: deployerAddr, data: deployData }]);
+    return { gas: BigInt(est.result), measuredLive: true, ethCallOk: callOk };
+  } catch (err) {
+    return { gas: BigInt(fallbackGas), measuredLive: false, ethCallOk: false, fallbackReason: err?.message || String(err) };
+  }
+}
+
 export async function runDryRunSimulation({
   rpcPool,
   pqArt,
   brainArt,
+  creditBankArt,
   vaultArt,
+  uiSchemaArt,
   pqCtorArgs,
   brainCtorArgs,
-  vaultCtorArgs,
+  creditBankCtorArgs,
+  vaultConfigObj,
   deployerAddr,
   offline = false,
 }) {
   const pqIface = new ethers.Interface(pqArt.abi);
   const brainIface = new ethers.Interface(brainArt.abi);
+  const creditBankIface = new ethers.Interface(creditBankArt.abi);
   const vaultIface = new ethers.Interface(vaultArt.abi);
 
   const pqDeployData = pqArt.bytecode + pqIface.encodeDeploy(pqCtorArgs).slice(2);
   const brainDeployData = brainArt.bytecode + brainIface.encodeDeploy(brainCtorArgs).slice(2);
-  const vaultDeployData = vaultArt.bytecode + vaultIface.encodeDeploy(vaultCtorArgs).slice(2);
+  const creditBankDeployData = creditBankArt.bytecode + creditBankIface.encodeDeploy(creditBankCtorArgs).slice(2);
+  const vaultDeployData = vaultArt.bytecode + vaultIface.encodeDeploy([vaultConfigObj]).slice(2);
+
+  // For read-only live gas estimation of SynapseFloorCreditBank (constructor asserts pqVerifier_.code.length > 0),
+  // substitute a live code-bearing BSC verifier address ONLY for the read-only gas probe.
+  const creditBankProbeArgs = [pqCtorArgs[0], creditBankCtorArgs[1], creditBankCtorArgs[2]];
+  const creditBankProbeDeployData = creditBankArt.bytecode + creditBankIface.encodeDeploy(creditBankProbeArgs).slice(2);
 
   const sizes = {
     DualPQHookeVerifier: {
       creationBytes: (pqArt.bytecode.length - 2) / 2,
       runtimeBytes: (pqArt.deployedBytecode.length - 2) / 2,
+      eip170HeadroomBytes: EIP170_LIMIT_BYTES - (pqArt.deployedBytecode.length - 2) / 2,
       withinEip170: (pqArt.deployedBytecode.length - 2) / 2 <= EIP170_LIMIT_BYTES,
     },
     YulActorCriticBrain: {
       creationBytes: (brainArt.bytecode.length - 2) / 2,
       runtimeBytes: (brainArt.deployedBytecode.length - 2) / 2,
+      eip170HeadroomBytes: EIP170_LIMIT_BYTES - (brainArt.deployedBytecode.length - 2) / 2,
       withinEip170: (brainArt.deployedBytecode.length - 2) / 2 <= EIP170_LIMIT_BYTES,
     },
-    NeuroQuantumFlapVaultV2: {
+    SynapseFloorCreditBank: {
+      creationBytes: (creditBankArt.bytecode.length - 2) / 2,
+      runtimeBytes: (creditBankArt.deployedBytecode.length - 2) / 2,
+      eip170HeadroomBytes: EIP170_LIMIT_BYTES - (creditBankArt.deployedBytecode.length - 2) / 2,
+      withinEip170: (creditBankArt.deployedBytecode.length - 2) / 2 <= EIP170_LIMIT_BYTES,
+    },
+    NeuroQuantumFlapVaultV3: {
       creationBytes: (vaultArt.bytecode.length - 2) / 2,
       runtimeBytes: (vaultArt.deployedBytecode.length - 2) / 2,
+      eip170HeadroomBytes: EIP170_LIMIT_BYTES - (vaultArt.deployedBytecode.length - 2) / 2,
       withinEip170: (vaultArt.deployedBytecode.length - 2) / 2 <= EIP170_LIMIT_BYTES,
+    },
+    SynapseUISchema: {
+      creationBytes: (uiSchemaArt.bytecode.length - 2) / 2,
+      runtimeBytes: (uiSchemaArt.deployedBytecode.length - 2) / 2,
+      eip170HeadroomBytes: EIP170_LIMIT_BYTES - (uiSchemaArt.deployedBytecode.length - 2) / 2,
+      withinEip170: (uiSchemaArt.deployedBytecode.length - 2) / 2 <= EIP170_LIMIT_BYTES,
     },
   };
 
@@ -128,6 +174,29 @@ export async function runDryRunSimulation({
     }
   }
 
+  const deployDataBytes = {
+    DualPQHookeVerifier: (pqDeployData.length - 2) / 2,
+    YulActorCriticBrain: (brainDeployData.length - 2) / 2,
+    SynapseFloorCreditBank: (creditBankDeployData.length - 2) / 2,
+    NeuroQuantumFlapVaultV3: (vaultDeployData.length - 2) / 2,
+    SynapseUISchema: sizes.SynapseUISchema.creationBytes,
+  };
+
+  const fallbackPqGas = calibratedDeployGasFallback(sizes.DualPQHookeVerifier.runtimeBytes, deployDataBytes.DualPQHookeVerifier, 120_000);
+  const fallbackBrainGas = calibratedDeployGasFallback(sizes.YulActorCriticBrain.runtimeBytes, deployDataBytes.YulActorCriticBrain, 620_000);
+  const fallbackCreditGas = calibratedDeployGasFallback(sizes.SynapseFloorCreditBank.runtimeBytes, deployDataBytes.SynapseFloorCreditBank, 120_000);
+  const fallbackVaultGas = calibratedDeployGasFallback(
+    sizes.NeuroQuantumFlapVaultV3.runtimeBytes + sizes.SynapseUISchema.runtimeBytes,
+    deployDataBytes.NeuroQuantumFlapVaultV3,
+    250_000,
+  );
+  const bindVaultGas = 65_000n;
+  const bindCreditBankGas = 95_000n;
+  const bindVaultTokenGas = 155_000n;
+
+  const fallbackCoreGas = fallbackPqGas + fallbackBrainGas + fallbackCreditGas + fallbackVaultGas + bindVaultGas;
+  const fallbackFullGas = fallbackCoreGas + bindCreditBankGas + bindVaultTokenGas;
+
   let rpcCheck = {
     reachable: false,
     offline,
@@ -136,52 +205,53 @@ export async function runDryRunSimulation({
     gasPriceWei: '120000000',
     gasPriceGwei: 0.12,
     onChainDeps: null,
+    liveProbes: null,
     estGas: {
-      DualPQHookeVerifier: '1150000',
-      YulActorCriticBrain: '1850000',
-      NeuroQuantumFlapVaultV2: '4200000',
-      bindVault: '65000',
-      totalEstGas: '7265000',
+      DualPQHookeVerifier: fallbackPqGas.toString(),
+      YulActorCriticBrain: fallbackBrainGas.toString(),
+      SynapseFloorCreditBank: fallbackCreditGas.toString(),
+      NeuroQuantumFlapVaultV3_withSynapseUISchema: fallbackVaultGas.toString(),
+      bindVault: bindVaultGas.toString(),
+      optionalBindVaultAndToken: bindCreditBankGas.toString(),
+      optionalVaultBindToken: bindVaultTokenGas.toString(),
+      totalCoreDeployGas: fallbackCoreGas.toString(),
+      totalWithTokenBindGas: fallbackFullGas.toString(),
     },
-    estTotalCostBnb: ethers.formatEther(7_265_000n * 120_000_000n),
+    estCoreCostBnb: ethers.formatEther(fallbackCoreGas * 120_000_000n),
+    estFullWithTokenBindCostBnb: ethers.formatEther(fallbackFullGas * 120_000_000n),
   };
 
   if (!offline && rpcPool) {
     try {
-      const [blk, gasInfo, mlCode, slhCode, portalCode, routerCode] = await Promise.all([
+      const [blk, gasInfo, mlCode, slhCode, portalCode, v2RouterCode, v3RouterCode, v3FactoryCode] = await Promise.all([
         rpcPool.getLatestBlockMonotonic(),
         getDynamicBscGasPrice(rpcPool),
         rpcPool.call('eth_getCode', [pqCtorArgs[0], 'latest']),
         rpcPool.call('eth_getCode', [pqCtorArgs[1], 'latest']),
-        rpcPool.call('eth_getCode', [vaultCtorArgs[2], 'latest']),
-        rpcPool.call('eth_getCode', [vaultCtorArgs[3], 'latest']),
+        rpcPool.call('eth_getCode', [vaultConfigObj.portal, 'latest']),
+        rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV2Router, 'latest']),
+        rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV3Router, 'latest']),
+        rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV3Factory, 'latest']),
       ]);
 
       const onChainDeps = {
         mlVerifierHasCode: typeof mlCode.result === 'string' && mlCode.result.length > 2,
         slhVerifierHasCode: typeof slhCode.result === 'string' && slhCode.result.length > 2,
         portalHasCode: typeof portalCode.result === 'string' && portalCode.result.length > 2,
-        pancakeRouterHasCode: typeof routerCode.result === 'string' && routerCode.result.length > 2,
+        pancakeV2RouterHasCode: typeof v2RouterCode.result === 'string' && v2RouterCode.result.length > 2,
+        pancakeV3RouterHasCode: typeof v3RouterCode.result === 'string' && v3RouterCode.result.length > 2,
+        pancakeV3FactoryHasCode: typeof v3FactoryCode.result === 'string' && v3FactoryCode.result.length > 2,
       };
 
-      let pqEstGas = 1_150_000n;
-      let pqCallOk = false;
-      try {
-        const callRes = await rpcPool.call('eth_call', [
-          { from: deployerAddr, data: pqDeployData, gas: ethers.toQuantity(6_000_000) },
-          'latest',
-        ]);
-        pqCallOk = typeof callRes.result === 'string' && callRes.result.length > 2;
-        const est = await rpcPool.call('eth_estimateGas', [{ from: deployerAddr, data: pqDeployData }]);
-        pqEstGas = BigInt(est.result);
-      } catch {}
+      const [pqProbe, brainProbe, creditProbe, vaultProbe] = await Promise.all([
+        probeDeployGasReadOnly(rpcPool, deployerAddr, pqDeployData, fallbackPqGas, 6_000_000),
+        probeDeployGasReadOnly(rpcPool, deployerAddr, brainDeployData, fallbackBrainGas, 10_000_000),
+        probeDeployGasReadOnly(rpcPool, deployerAddr, creditBankProbeDeployData, fallbackCreditGas, 8_000_000),
+        probeDeployGasReadOnly(rpcPool, deployerAddr, vaultDeployData, fallbackVaultGas, 12_000_000),
+      ]);
 
-      // Note: Brain & Vault depend on freshly deployed PQ/Brain addresses, so on non-fork mainnet
-      // we combine live DualPQHookeVerifier eth_estimateGas with conservative calibrated bounds.
-      const brainEstGas = 1_850_000n;
-      const vaultEstGas = 4_200_000n;
-      const bindGas = 65_000n;
-      const totalEstGas = pqEstGas + brainEstGas + vaultEstGas + bindGas;
+      const totalCoreDeployGas = pqProbe.gas + brainProbe.gas + creditProbe.gas + vaultProbe.gas + bindVaultGas;
+      const totalWithTokenBindGas = totalCoreDeployGas + bindCreditBankGas + bindVaultTokenGas;
 
       rpcCheck = {
         reachable: true,
@@ -192,15 +262,30 @@ export async function runDryRunSimulation({
         gasPriceWei: gasInfo.gasPriceWei.toString(),
         gasPriceGwei: Number(gasInfo.gasPriceWei) / 1e9,
         onChainDeps,
-        pqDeployEthCallOk: pqCallOk,
-        estGas: {
-          DualPQHookeVerifier: pqEstGas.toString(),
-          YulActorCriticBrain: brainEstGas.toString(),
-          NeuroQuantumFlapVaultV2: vaultEstGas.toString(),
-          bindVault: bindGas.toString(),
-          totalEstGas: totalEstGas.toString(),
+        liveProbes: {
+          DualPQHookeVerifier: { measuredLive: pqProbe.measuredLive, ethCallOk: pqProbe.ethCallOk },
+          YulActorCriticBrain: { measuredLive: brainProbe.measuredLive, ethCallOk: brainProbe.ethCallOk },
+          SynapseFloorCreditBank: { measuredLive: creditProbe.measuredLive, ethCallOk: creditProbe.ethCallOk },
+          NeuroQuantumFlapVaultV3_withSynapseUISchema: {
+            measuredLive: vaultProbe.measuredLive,
+            ethCallOk: vaultProbe.ethCallOk,
+          },
         },
-        estTotalCostBnb: ethers.formatEther(totalEstGas * gasInfo.gasPriceWei),
+        estGas: {
+          DualPQHookeVerifier: pqProbe.gas.toString(),
+          YulActorCriticBrain: brainProbe.gas.toString(),
+          SynapseFloorCreditBank: creditProbe.gas.toString(),
+          NeuroQuantumFlapVaultV3_withSynapseUISchema: vaultProbe.gas.toString(),
+          bindVault: bindVaultGas.toString(),
+          optionalBindVaultAndToken: bindCreditBankGas.toString(),
+          optionalVaultBindToken: bindVaultTokenGas.toString(),
+          totalCoreDeployGas: totalCoreDeployGas.toString(),
+          totalWithTokenBindGas: totalWithTokenBindGas.toString(),
+        },
+        estCoreCostBnb: ethers.formatEther(totalCoreDeployGas * gasInfo.gasPriceWei),
+        estFullWithTokenBindCostBnb: ethers.formatEther(totalWithTokenBindGas * gasInfo.gasPriceWei),
+        estCoreCostAtLiveGasBnb: ethers.formatEther(totalCoreDeployGas * gasInfo.liveGasPriceWei),
+        estFullAtLiveGasBnb: ethers.formatEther(totalWithTokenBindGas * gasInfo.liveGasPriceWei),
       };
     } catch (err) {
       rpcCheck.rpcWarning = `RPC unreachable during dry-run (${err?.message || err}); verified artifacts & calldata offline`;
@@ -209,11 +294,7 @@ export async function runDryRunSimulation({
 
   return {
     sizes,
-    deployDataBytes: {
-      DualPQHookeVerifier: (pqDeployData.length - 2) / 2,
-      YulActorCriticBrain: (brainDeployData.length - 2) / 2,
-      NeuroQuantumFlapVaultV2: (vaultDeployData.length - 2) / 2,
-    },
+    deployDataBytes,
     rpcCheck,
   };
 }
@@ -223,7 +304,8 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   const isLive = assertDeployBroadcastAuthorized(args);
   const offline = Boolean(args.offline);
-  const outPath = path.resolve(String(args.out || DEFAULT_DEPLOYMENT_FILE));
+  const defaultOutPath = isLive ? DEFAULT_V3_DEPLOYMENT_FILE : DEFAULT_V3_DRY_RUN_FILE;
+  const outPath = path.resolve(String(args.out || defaultOutPath));
   const pqFile = path.resolve(String(args['pq-file'] || process.env.PQ_IDENTITY_FILE || DEFAULT_DUAL_PQ_IDENTITY_FILE));
   const weightsFile = path.resolve(String(args.weights || DEFAULT_WEIGHTS_FILE));
   const rpcUrls = args.rpc
@@ -234,10 +316,12 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     : BSC.rpcUrls;
   const rpcPool = offline ? null : new BscRpcPool(rpcUrls);
 
-  const [pqArt, brainArt, vaultArt] = [
+  const [pqArt, brainArt, creditBankArt, vaultArt, uiSchemaArt] = [
     loadArtifact('DualPQHookeVerifier'),
     loadArtifact('YulActorCriticBrain'),
-    loadArtifact('NeuroQuantumFlapVaultV2'),
+    loadArtifact('SynapseFloorCreditBank'),
+    loadArtifact('NeuroQuantumFlapVaultV3'),
+    loadArtifact('SynapseUISchema'),
   ];
   const weights = loadInitialWeights(weightsFile);
   const pqIdentity = await loadOrCreateDualPqIdentity(pqFile);
@@ -245,8 +329,10 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   const mlVerifier = ethers.getAddress(String(args['ml-verifier'] || BSC.mlVerifier));
   const slhVerifier = ethers.getAddress(String(args['slh-verifier'] || BSC.slhVerifier));
   const portal = ethers.getAddress(String(args.portal || BSC.portal));
-  const pancakeRouter = ethers.getAddress(String(args['pancake-router'] || BSC.pancakeRouter));
-  const pancakeFactory = ethers.getAddress(String(args['pancake-factory'] || BSC.pancakeFactory));
+  const pancakeV2Router = ethers.getAddress(String(args['pancake-v2-router'] || args['pancake-router'] || BSC.pancakeV2Router));
+  const pancakeV2Factory = ethers.getAddress(String(args['pancake-v2-factory'] || args['pancake-factory'] || BSC.pancakeV2Factory));
+  const pancakeV3Router = ethers.getAddress(String(args['pancake-v3-router'] || BSC.pancakeV3Router));
+  const pancakeV3Factory = ethers.getAddress(String(args['pancake-v3-factory'] || BSC.pancakeV3Factory));
   const wbnb = ethers.getAddress(String(args.wbnb || BSC.wbnb));
   const bindTokenAddr = args.token ? ethers.getAddress(String(args.token)) : null;
 
@@ -255,7 +341,8 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     const baseNonce = Number(args.nonce ?? 0);
     const predPqAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce });
     const predBrainAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 1 });
-    const predVaultAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 2 });
+    const predCreditBankAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 2 });
+    const predVaultAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 3 });
     const predUiSchemaAddr = ethers.getCreateAddress({ from: predVaultAddr, nonce: 1 });
 
     const pqCtorArgs = [mlVerifier, slhVerifier, pqIdentity.mlPubKeyHash, pqIdentity.slhPubKeyHash];
@@ -267,22 +354,37 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       weights.packed.w2Hex,
       weights.packed.b2Hex,
     ];
-    const vaultCtorArgs = [predBrainAddr, predPqAddr, portal, pancakeRouter, pancakeFactory, wbnb, simDeployer];
+    const creditBankCtorArgs = [predPqAddr, portal, simDeployer];
+    const vaultConfigObj = {
+      brain: predBrainAddr,
+      pqVerifier: predPqAddr,
+      creditBank: predCreditBankAddr,
+      portal,
+      pancakeV2Router,
+      pancakeV2Factory,
+      pancakeV3Router,
+      pancakeV3Factory,
+      wbnb,
+      bootstrapper: simDeployer,
+    };
 
     const sim = await runDryRunSimulation({
       rpcPool,
       pqArt,
       brainArt,
+      creditBankArt,
       vaultArt,
+      uiSchemaArt,
       pqCtorArgs,
       brainCtorArgs,
-      vaultCtorArgs,
+      creditBankCtorArgs,
+      vaultConfigObj,
       deployerAddr: simDeployer,
       offline,
     });
 
     const dryRecord = {
-      schema: 'SYNAPSE-PQ27-DEPLOYMENT-V2',
+      schema: 'SYNAPSE-Q-V3-DEPLOYMENT-V3',
       mode: 'dry-run',
       broadcasted: false,
       deployedAt: new Date().toISOString(),
@@ -292,18 +394,22 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       contracts: {
         DualPQHookeVerifier: predPqAddr,
         YulActorCriticBrain: predBrainAddr,
-        NeuroQuantumFlapVaultV2: predVaultAddr,
+        SynapseFloorCreditBank: predCreditBankAddr,
+        NeuroQuantumFlapVaultV3: predVaultAddr,
         SynapseUISchema: predUiSchemaAddr,
       },
       pqVerifier: predPqAddr,
       brain: predBrainAddr,
+      creditBank: predCreditBankAddr,
       vault: predVaultAddr,
       uiSchema: predUiSchemaAddr,
       token: bindTokenAddr,
       protocol: {
         portal,
-        pancakeRouter,
-        pancakeFactory,
+        pancakeV2Router,
+        pancakeV2Factory,
+        pancakeV3Router,
+        pancakeV3Factory,
         wbnb,
       },
       postQuantum: {
@@ -321,8 +427,18 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       constructorArgs: {
         DualPQHookeVerifier: pqCtorArgs,
         YulActorCriticBrain: brainCtorArgs,
-        NeuroQuantumFlapVaultV2: vaultCtorArgs,
+        SynapseFloorCreditBank: creditBankCtorArgs,
+        NeuroQuantumFlapVaultV3: [vaultConfigObj],
+        SynapseUISchema: [],
       },
+      deploymentOrder: [
+        '1. DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)',
+        '2. YulActorCriticBrain(pqVerifier, bootstrapper, initW1, initB1, initW2, initB2)',
+        '3. SynapseFloorCreditBank(pqVerifier, portal, bootstrapper)',
+        '4. NeuroQuantumFlapVaultV3(VaultConfig) -> deploys SynapseUISchema (nonce 1)',
+        '5. brain.bindVault(vault)',
+        '6. [optional --token] creditBank.bindVaultAndToken(vault, token) + vault.bindToken(token)',
+      ],
       simulation: sim,
     };
 
@@ -370,44 +486,99 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   const brainReceipt = await brainTx.wait();
   const brainAddr = await brainContract.getAddress();
 
-  // 3) Deploy NeuroQuantumFlapVaultV2
-  const vaultCtorArgs = [brainAddr, pqAddr, portal, pancakeRouter, pancakeFactory, wbnb, wallet.address];
+  // 3) Deploy SynapseFloorCreditBank
+  const creditBankCtorArgs = [pqAddr, portal, wallet.address];
+  const creditBankFactory = new ethers.ContractFactory(creditBankArt.abi, creditBankArt.bytecode, wallet);
+  const creditBankReq = await creditBankFactory.getDeployTransaction(...creditBankCtorArgs);
+  const { gasLimit: creditBankGasLimit } = await estimateGasWithBuffer(rpcPool, {
+    from: wallet.address,
+    data: creditBankReq.data,
+  });
+  const creditBankContract = await creditBankFactory.deploy(...creditBankCtorArgs, {
+    gasLimit: creditBankGasLimit,
+    gasPrice,
+  });
+  const creditBankTx = creditBankContract.deploymentTransaction();
+  const creditBankReceipt = await creditBankTx.wait();
+  const creditBankAddr = await creditBankContract.getAddress();
+
+  // 4) Deploy NeuroQuantumFlapVaultV3 (constructs SynapseUISchema at nonce 1)
+  const vaultConfigObj = {
+    brain: brainAddr,
+    pqVerifier: pqAddr,
+    creditBank: creditBankAddr,
+    portal,
+    pancakeV2Router,
+    pancakeV2Factory,
+    pancakeV3Router,
+    pancakeV3Factory,
+    wbnb,
+    bootstrapper: wallet.address,
+  };
   const vaultFactory = new ethers.ContractFactory(vaultArt.abi, vaultArt.bytecode, wallet);
-  const vaultReq = await vaultFactory.getDeployTransaction(...vaultCtorArgs);
+  const vaultReq = await vaultFactory.getDeployTransaction(vaultConfigObj);
   const { gasLimit: vaultGasLimit } = await estimateGasWithBuffer(rpcPool, { from: wallet.address, data: vaultReq.data });
-  const vaultContract = await vaultFactory.deploy(...vaultCtorArgs, { gasLimit: vaultGasLimit, gasPrice });
+  const vaultContract = await vaultFactory.deploy(vaultConfigObj, { gasLimit: vaultGasLimit, gasPrice });
   const vaultTx = vaultContract.deploymentTransaction();
   const vaultReceipt = await vaultTx.wait();
   const vaultAddr = await vaultContract.getAddress();
   const uiSchemaAddr = ethers.getCreateAddress({ from: vaultAddr, nonce: 1 });
 
-  // 4) One-time irreversible brain.bindVault(vaultAddr)
+  // 5) One-time irreversible brain.bindVault(vaultAddr)
   const bindVaultTx = await brainContract.bindVault(vaultAddr, { gasLimit: 120_000n, gasPrice });
   const bindVaultReceipt = await bindVaultTx.wait();
 
+  // 6) Optional token bindings: creditBank.bindVaultAndToken(vault, token) + vault.bindToken(token)
+  let bindCreditBankTxHash = null;
+  let bindCreditBankGasUsed = null;
   let bindTokenTxHash = null;
+  let bindTokenGasUsed = null;
   if (bindTokenAddr) {
-    const bindTokenTx = await vaultContract.bindToken(bindTokenAddr, { gasLimit: 200_000n, gasPrice });
-    await bindTokenTx.wait();
+    const bindCbTx = await creditBankContract.bindVaultAndToken(vaultAddr, bindTokenAddr, { gasLimit: 200_000n, gasPrice });
+    const bindCbRcpt = await bindCbTx.wait();
+    bindCreditBankTxHash = bindCbTx.hash;
+    bindCreditBankGasUsed = bindCbRcpt.gasUsed.toString();
+
+    const bindTokenTx = await vaultContract.bindToken(bindTokenAddr, { gasLimit: 250_000n, gasPrice });
+    const bindTokenRcpt = await bindTokenTx.wait();
     bindTokenTxHash = bindTokenTx.hash;
+    bindTokenGasUsed = bindTokenRcpt.gasUsed.toString();
   }
 
-  // Post-deploy immutable invariant checks
-  const [onChainBrainVault, onChainBrainBound, onChainBootstrapper, onChainMlHash, onChainSlhHash, balanceAfter] =
-    await Promise.all([
-      brainContract.vault(),
-      brainContract.vaultBound(),
-      vaultContract.bootstrapper(),
-      pqContract.mlPubKeyHash(),
-      pqContract.slhPubKeyHash(),
-      provider.getBalance(wallet.address),
-    ]);
+  // Post-deploy immutable invariant checks across all 5 contracts
+  const [
+    onChainBrainVault,
+    onChainBrainBound,
+    onChainVaultBootstrapper,
+    onChainVaultCreditBank,
+    onChainCreditBankBootstrapper,
+    onChainMlHash,
+    onChainSlhHash,
+    uiSchemaCode,
+    balanceAfter,
+  ] = await Promise.all([
+    brainContract.vault(),
+    brainContract.vaultBound(),
+    vaultContract.bootstrapper(),
+    vaultContract.creditBank(),
+    creditBankContract.bootstrapper(),
+    pqContract.mlPubKeyHash(),
+    pqContract.slhPubKeyHash(),
+    provider.getCode(uiSchemaAddr),
+    provider.getBalance(wallet.address),
+  ]);
 
   if (!onChainBrainBound || onChainBrainVault.toLowerCase() !== vaultAddr.toLowerCase()) {
     throw new Error('Post-deploy invariant check failed: brain.bindVault mismatch');
   }
-  if (onChainBootstrapper.toLowerCase() !== wallet.address.toLowerCase()) {
+  if (onChainVaultBootstrapper.toLowerCase() !== wallet.address.toLowerCase()) {
     throw new Error('Post-deploy invariant check failed: vault.bootstrapper mismatch');
+  }
+  if (onChainVaultCreditBank.toLowerCase() !== creditBankAddr.toLowerCase()) {
+    throw new Error('Post-deploy invariant check failed: vault.creditBank mismatch');
+  }
+  if (onChainCreditBankBootstrapper.toLowerCase() !== wallet.address.toLowerCase()) {
+    throw new Error('Post-deploy invariant check failed: creditBank.bootstrapper mismatch');
   }
   if (
     onChainMlHash.toLowerCase() !== pqIdentity.mlPubKeyHash.toLowerCase() ||
@@ -415,9 +586,30 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   ) {
     throw new Error('Post-deploy invariant check failed: DualPQHookeVerifier key hash mismatch');
   }
+  if (!uiSchemaCode || uiSchemaCode.length <= 2) {
+    throw new Error(`Post-deploy invariant check failed: SynapseUISchema missing code at ${uiSchemaAddr}`);
+  }
+  if (bindTokenAddr) {
+    const [cbBound, cbVault, cbToken, vBound, vToken] = await Promise.all([
+      creditBankContract.bound(),
+      creditBankContract.vault(),
+      creditBankContract.token(),
+      vaultContract.tokenBound(),
+      vaultContract.token(),
+    ]);
+    if (
+      !cbBound ||
+      cbVault.toLowerCase() !== vaultAddr.toLowerCase() ||
+      cbToken.toLowerCase() !== bindTokenAddr.toLowerCase() ||
+      !vBound ||
+      vToken.toLowerCase() !== bindTokenAddr.toLowerCase()
+    ) {
+      throw new Error('Post-deploy invariant check failed: creditBank/vault token binding mismatch');
+    }
+  }
 
   const record = {
-    schema: 'SYNAPSE-PQ27-DEPLOYMENT-V2',
+    schema: 'SYNAPSE-Q-V3-DEPLOYMENT-V3',
     mode: 'live',
     broadcasted: true,
     deployedAt: new Date().toISOString(),
@@ -427,33 +619,42 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     contracts: {
       DualPQHookeVerifier: pqAddr,
       YulActorCriticBrain: brainAddr,
-      NeuroQuantumFlapVaultV2: vaultAddr,
+      SynapseFloorCreditBank: creditBankAddr,
+      NeuroQuantumFlapVaultV3: vaultAddr,
       SynapseUISchema: uiSchemaAddr,
     },
     pqVerifier: pqAddr,
     brain: brainAddr,
+    creditBank: creditBankAddr,
     vault: vaultAddr,
     uiSchema: uiSchemaAddr,
     token: bindTokenAddr,
     txHashes: {
       DualPQHookeVerifier: pqTx.hash,
       YulActorCriticBrain: brainTx.hash,
-      NeuroQuantumFlapVaultV2: vaultTx.hash,
+      SynapseFloorCreditBank: creditBankTx.hash,
+      NeuroQuantumFlapVaultV3: vaultTx.hash,
       bindVault: bindVaultTx.hash,
+      bindVaultAndToken: bindCreditBankTxHash,
       bindToken: bindTokenTxHash,
     },
     gasUsed: {
       DualPQHookeVerifier: pqReceipt.gasUsed.toString(),
       YulActorCriticBrain: brainReceipt.gasUsed.toString(),
-      NeuroQuantumFlapVaultV2: vaultReceipt.gasUsed.toString(),
+      SynapseFloorCreditBank: creditBankReceipt.gasUsed.toString(),
+      NeuroQuantumFlapVaultV3: vaultReceipt.gasUsed.toString(),
       bindVault: bindVaultReceipt.gasUsed.toString(),
+      bindVaultAndToken: bindCreditBankGasUsed,
+      bindToken: bindTokenGasUsed,
     },
     gasPriceWei: gasPrice.toString(),
     gasSpentBnb: ethers.formatEther(balanceBefore - balanceAfter),
     protocol: {
       portal,
-      pancakeRouter,
-      pancakeFactory,
+      pancakeV2Router,
+      pancakeV2Factory,
+      pancakeV3Router,
+      pancakeV3Factory,
       wbnb,
     },
     postQuantum: {
@@ -471,7 +672,9 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     constructorArgs: {
       DualPQHookeVerifier: pqCtorArgs,
       YulActorCriticBrain: brainCtorArgs,
-      NeuroQuantumFlapVaultV2: vaultCtorArgs,
+      SynapseFloorCreditBank: creditBankCtorArgs,
+      NeuroQuantumFlapVaultV3: [vaultConfigObj],
+      SynapseUISchema: [],
     },
   };
 

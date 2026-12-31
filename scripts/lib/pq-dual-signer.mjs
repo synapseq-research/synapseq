@@ -1,5 +1,5 @@
 /**
- * Dual-Heterogeneous Post-Quantum Signer & Identity Manager for SYNAPSE-PQ27 on BSC Mainnet (56):
+ * Dual-Heterogeneous Post-Quantum Signer & Identity Manager for SynapseQ V3 on BSC Mainnet (56):
  *  - NIST FIPS-204 ML-DSA-65 (lattice-based): pk = 1952 bytes, sig = 3309 bytes (BEP-736 `0x71`)
  *  - NIST FIPS-205 SLH-DSA-SHA2-128s (stateless hash-based): pk = 32 bytes, sig = 7856 bytes (BEP-736 `0x72`)
  *
@@ -7,7 +7,9 @@
  *  - Exact byte-for-byte mirror of `DualPQHookeVerifier.computeSinglePQDigest(consumer, action, payloadHash)`
  *    and `DualPQHookeVerifier.computeDualPQDigest(consumer, action, payloadHash)` with explicit `bytes32 action`
  *    domain separation (`ACTION_PULSE_BURN` vs `ACTION_DEEP_WEIGHTS_UPGRADE`).
- *  - Exact mirror of `NeuroQuantumFlapVaultV2.computePulsePQDigest(caller, minTokensOut, maxRounds, deadline)`.
+ *  - Exact mirror of `NeuroQuantumFlapVaultV3.computePulsePQDigest(caller, minTokensOut, maxRounds, deadline)`.
+ *  - Exact mirror of `SynapseFloorCreditBank.computeUserPQUnlockDigest(loanId, recipient, deadline)` for
+ *    user-level ML-DSA-65 vault unlock / `repayBNBPQ`.
  *  - Strictly enforces 0600 file permissions on identity files.
  */
 import crypto from 'node:crypto';
@@ -21,9 +23,10 @@ export const SLH_PK_LEN = 32;
 export const SLH_SIG_LEN = 7856;
 export const DEFAULT_DUAL_PQ_IDENTITY_FILE = path.join(RUNTIME_DIR, 'pq-dual-identity.json');
 
-// Explicit action domain separators matching DualPQHookeVerifier & NeuroQuantumFlapVaultV2
+// Explicit action & user-unlock domain separators matching DualPQHookeVerifier, VaultV3, and CreditBank
 export const ACTION_PULSE_BURN = ethers.keccak256(ethers.toUtf8Bytes('SYNAPSE_PQ27_PULSE_BURN'));
 export const ACTION_DEEP_WEIGHTS_UPGRADE = ethers.keccak256(ethers.toUtf8Bytes('SYNAPSE_PQ27_DEEP_WEIGHTS_UPGRADE'));
+export const USER_PQ_UNLOCK_DOMAIN = 'SYNAPSE_PQ3_USER_UNLOCK';
 
 let _mlDsa65 = null;
 let _slhDsa128s = null;
@@ -191,7 +194,7 @@ export function computeDualPqDigest({
 }
 
 /**
- * Exact byte-for-byte mirror of `NeuroQuantumFlapVaultV2.computePulsePQDigest(...)` payload hash + domain digest.
+ * Exact byte-for-byte mirror of `NeuroQuantumFlapVaultV3.computePulsePQDigest(...)` payload hash + domain digest.
  */
 export function computePulsePayloadHash({ token, executor, minTokensOut, maxRounds, deadline }) {
   if (!executor || !ethers.isAddress(executor)) {
@@ -261,6 +264,115 @@ export async function signSlhDsa128sDigest(identity, digestHex) {
 export async function verifySlhDsa128sLocal(slhPubKeyHex, digestHex, slhSigHex) {
   const slh_dsa_sha2_128s = await getSlhDsa128sLib();
   return slh_dsa_sha2_128s.verify(ethers.getBytes(slhSigHex), ethers.getBytes(digestHex), ethers.getBytes(slhPubKeyHex));
+}
+
+/**
+ * Exact byte-for-byte mirror of `SynapseFloorCreditBank.computeUserPQUnlockDigest(loanId, recipient, deadline)`.
+ */
+export function computeUserPqUnlockDigest({
+  chainId = BSC.chainId,
+  creditBank,
+  loanId,
+  borrower,
+  pqUnlockPubKeyHash,
+  recipient,
+  deadline,
+}) {
+  if (!creditBank || !ethers.isAddress(creditBank)) {
+    throw new Error(`Valid creditBank address is required for computeUserPqUnlockDigest (got ${creditBank})`);
+  }
+  if (!borrower || !ethers.isAddress(borrower)) {
+    throw new Error(`Valid borrower address is required for computeUserPqUnlockDigest (got ${borrower})`);
+  }
+  if (!recipient || !ethers.isAddress(recipient) || ethers.getAddress(recipient) === ethers.ZeroAddress) {
+    throw new Error(`Valid non-zero recipient address is required for computeUserPqUnlockDigest (got ${recipient})`);
+  }
+  if (!pqUnlockPubKeyHash || !/^0x[0-9a-fA-F]{64}$/.test(String(pqUnlockPubKeyHash)) || pqUnlockPubKeyHash === ethers.ZeroHash) {
+    throw new Error(`Valid non-zero bytes32 pqUnlockPubKeyHash is required (got ${pqUnlockPubKeyHash})`);
+  }
+  const id = BigInt(loanId);
+  if (id <= 0n) {
+    throw new Error(`loanId must be >= 1 (got ${loanId})`);
+  }
+  const dl = BigInt(deadline);
+  if (dl <= 0n) {
+    throw new Error(`deadline must be > 0 (got ${deadline})`);
+  }
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  return ethers.keccak256(
+    coder.encode(
+      ['string', 'uint256', 'address', 'uint256', 'address', 'bytes32', 'address', 'uint64'],
+      [
+        USER_PQ_UNLOCK_DOMAIN,
+        BigInt(chainId),
+        ethers.getAddress(creditBank),
+        id,
+        ethers.getAddress(borrower),
+        pqUnlockPubKeyHash,
+        ethers.getAddress(recipient),
+        dl,
+      ],
+    ),
+  );
+}
+
+/**
+ * Signs a user-level ML-DSA-65 unlock authorization for `SynapseFloorCreditBank.repayBNBPQ(...)`.
+ * Verifies the signature locally before returning calldata-ready `{ digest, mlPubKey, mlSig, ... }`.
+ */
+export async function signUserPqUnlock({
+  identity,
+  chainId = BSC.chainId,
+  creditBank,
+  loanId,
+  borrower,
+  pqUnlockPubKeyHash = null,
+  recipient,
+  deadline,
+  verifyLocal = true,
+  signFn = signMlDsa65Digest,
+  verifyFn = verifyMlDsa65Local,
+}) {
+  if (!identity?.mlPubKeyHex || !identity?.mlDsaSecKeyHex) {
+    throw new Error('Valid ML-DSA-65 identity is required for signUserPqUnlock');
+  }
+  const resolvedPubKeyHash = pqUnlockPubKeyHash || identity.mlPubKeyHash || ethers.keccak256(identity.mlPubKeyHex);
+  if (identity.mlPubKeyHash && resolvedPubKeyHash.toLowerCase() !== String(identity.mlPubKeyHash).toLowerCase()) {
+    throw new Error(
+      `User PQ unlock key hash mismatch: loan pqUnlockPubKeyHash=${resolvedPubKeyHash} != identity.mlPubKeyHash=${identity.mlPubKeyHash}`,
+    );
+  }
+  const digest = computeUserPqUnlockDigest({
+    chainId,
+    creditBank,
+    loanId,
+    borrower,
+    pqUnlockPubKeyHash: resolvedPubKeyHash,
+    recipient,
+    deadline,
+  });
+  const { mlPubKey, mlSig } = await signFn(identity, digest);
+  let localVerified = false;
+  if (verifyLocal) {
+    localVerified = await verifyFn(mlPubKey, digest, mlSig);
+    if (!localVerified) {
+      throw new Error('ML-DSA-65 local self-verification failed for SynapseFloorCreditBank.repayBNBPQ');
+    }
+  }
+  return {
+    domain: USER_PQ_UNLOCK_DOMAIN,
+    chainId: Number(chainId),
+    creditBank: ethers.getAddress(creditBank),
+    loanId: BigInt(loanId),
+    borrower: ethers.getAddress(borrower),
+    recipient: ethers.getAddress(recipient),
+    deadline: BigInt(deadline),
+    pqUnlockPubKeyHash: resolvedPubKeyHash,
+    digest,
+    mlPubKey,
+    mlSig,
+    localVerified,
+  };
 }
 
 /**

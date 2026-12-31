@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 /**
- * Dual Open-Source Verification Automation for SYNAPSE-PQ27 on BSC Mainnet (chainId = 56):
+ * Dual Open-Source Verification Automation for SynapseQ V3 on BSC Mainnet (chainId = 56):
  *   1) Sourcify v2 (keyless): https://sourcify.dev/server/v2/verify/56/<addr>
  *   2) BscScan V2 (Etherscan V2 unified endpoint): https://api.etherscan.io/v2/api?chainid=56
  *      using `solidity-standard-json-input`
  *
  * Hard Guarantees:
- *  - Strictly asserts `viaIR: false` & optimizer/evmVersion alignment between artifacts and Standard JSON Input.
- *  - Verifies all 3 contracts (`DualPQHookeVerifier`, `YulActorCriticBrain`, `NeuroQuantumFlapVaultV2`)
+ *  - Strictly asserts `viaIR: false`, `optimizer.runs: 200`, & `evmVersion: cancun` alignment.
+ *  - Verifies all 5/5 production contracts:
+ *      1. DualPQHookeVerifier
+ *      2. YulActorCriticBrain
+ *      3. SynapseFloorCreditBank
+ *      4. NeuroQuantumFlapVaultV3
+ *      5. SynapseUISchema
  *    with exact ABI-encoded constructor arguments.
  *  - Supports `--dry-run` zero-network-write rehearsal validating every payload offline.
- *  - NEVER prints, logs, persists, or leaks any BscScan/Etherscan API key.
+ *  - NEVER prints, logs, persists, or leaks any BscScan/Etherscan API key (`apikey=[REDACTED]`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +25,8 @@ import {
   ARTIFACTS_DIR,
   RUNTIME_DIR,
   DEFAULT_DEPLOYMENT_FILE,
+  DEFAULT_V3_DEPLOYMENT_FILE,
+  DEFAULT_V3_DRY_RUN_FILE,
   sanitizeTmpDir,
   isMainEntry,
   parseCliArgs,
@@ -35,14 +42,20 @@ sanitizeTmpDir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const DEFAULT_BSCSCAN_KEY_FILE = path.join(RUNTIME_DIR, 'bscscan.key');
 
+const VAULT_V3_CONFIG_TUPLE_TYPE =
+  'tuple(address brain, address pqVerifier, address creditBank, address portal, address pancakeV2Router, address pancakeV2Factory, address pancakeV3Router, address pancakeV3Factory, address wbnb, address bootstrapper)';
+
 /**
  * Resolves Standard JSON Input for a contract:
- *  1. `artifacts/<ContractName>.standard-input.json` (if per-contract file exists)
- *  2. `artifacts/standard-json-input.json` (shared project Standard JSON Input from `compile.mjs`)
- *  3. Any `artifacts/*.standard-input.json` fallback
+ *  1. `artifacts/verify/<ContractName>.standard-json.json` (deterministic minimal closure)
+ *  2. `artifacts/verify/all-production.standard-json.json`
+ *  3. `artifacts/<ContractName>.standard-input.json`
+ *  4. `artifacts/standard-json-input.json` (shared project Standard JSON Input from `compile.mjs`)
  */
 export function loadStandardJsonInput(contractName, artifactsDir = ARTIFACTS_DIR) {
   const candidates = [
+    path.join(artifactsDir, 'verify', `${contractName}.standard-json.json`),
+    path.join(artifactsDir, 'verify', 'all-production.standard-json.json'),
     path.join(artifactsDir, `${contractName}.standard-input.json`),
     path.join(artifactsDir, `${contractName}.standardJsonInput.json`),
     path.join(artifactsDir, 'standard-json-input.json'),
@@ -53,16 +66,8 @@ export function loadStandardJsonInput(contractName, artifactsDir = ARTIFACTS_DIR
       return { path: p, raw, json: JSON.parse(raw) };
     }
   }
-  if (fs.existsSync(artifactsDir)) {
-    const globMatch = fs.readdirSync(artifactsDir).find((f) => f.endsWith('.standard-input.json'));
-    if (globMatch) {
-      const full = path.join(artifactsDir, globMatch);
-      const raw = fs.readFileSync(full, 'utf8');
-      return { path: full, raw, json: JSON.parse(raw) };
-    }
-  }
   throw new Error(
-    `Standard JSON Input not found in ${artifactsDir} (expected ${contractName}.standard-input.json or standard-json-input.json; run "node scripts/compile.mjs" first)`,
+    `Standard JSON Input not found in ${artifactsDir} (expected verify/${contractName}.standard-json.json or standard-json-input.json; run "node scripts/generate-standard-json-input.mjs" first)`,
   );
 }
 
@@ -127,8 +132,24 @@ export function loadBscScanApiKey(keyFile = null) {
   return '';
 }
 
+function resolveDefaultDeploymentPath(explicitPath, dryRun) {
+  if (explicitPath) return path.resolve(String(explicitPath));
+  const candidates = dryRun
+    ? [DEFAULT_V3_DEPLOYMENT_FILE, DEFAULT_V3_DRY_RUN_FILE, DEFAULT_DEPLOYMENT_FILE]
+    : [DEFAULT_V3_DEPLOYMENT_FILE, DEFAULT_DEPLOYMENT_FILE];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return dryRun ? DEFAULT_V3_DRY_RUN_FILE : DEFAULT_V3_DEPLOYMENT_FILE;
+}
+
 /**
- * Encodes exact constructor arguments (hex WITHOUT leading 0x) for all 3 SYNAPSE-PQ27 contracts.
+ * Encodes exact constructor arguments (hex WITHOUT leading 0x) for all 5/5 SynapseQ V3 contracts:
+ *   1. DualPQHookeVerifier
+ *   2. YulActorCriticBrain
+ *   3. SynapseFloorCreditBank
+ *   4. NeuroQuantumFlapVaultV3
+ *   5. SynapseUISchema
  */
 export function buildVerificationTargets(deployment) {
   if (!deployment || typeof deployment !== 'object') {
@@ -139,10 +160,17 @@ export function buildVerificationTargets(deployment) {
   const argsMeta = deployment.constructorArgs || {};
   const pqAddr = c.DualPQHookeVerifier || deployment.pqVerifier;
   const brainAddr = c.YulActorCriticBrain || deployment.brain;
-  const vaultAddr = c.NeuroQuantumFlapVaultV2 || deployment.vault;
+  const creditBankAddr = c.SynapseFloorCreditBank || deployment.creditBank;
+  const vaultAddr = c.NeuroQuantumFlapVaultV3 || deployment.vault;
+  const uiSchemaAddr =
+    c.SynapseUISchema ||
+    deployment.uiSchema ||
+    (vaultAddr && ethers.isAddress(vaultAddr) ? ethers.getCreateAddress({ from: vaultAddr, nonce: 1 }) : null);
 
-  if (!pqAddr || !brainAddr || !vaultAddr) {
-    throw new Error('Deployment JSON missing one or more contract addresses (DualPQHookeVerifier, YulActorCriticBrain, NeuroQuantumFlapVaultV2)');
+  if (!pqAddr || !brainAddr || !creditBankAddr || !vaultAddr || !uiSchemaAddr) {
+    throw new Error(
+      'Deployment JSON missing one or more V3 contract addresses (DualPQHookeVerifier, YulActorCriticBrain, SynapseFloorCreditBank, NeuroQuantumFlapVaultV3, SynapseUISchema)',
+    );
   }
 
   // 1) DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)
@@ -163,21 +191,34 @@ export function buildVerificationTargets(deployment) {
     .encode(['address', 'address', 'uint256[8]', 'uint256', 'uint256[5]', 'uint256'], brainArgs)
     .slice(2);
 
-  // 3) NeuroQuantumFlapVaultV2(brain, pqVerifier, portal, pancakeRouter, pancakeFactory, wbnb, bootstrapper)
-  const vaultArgs = argsMeta.NeuroQuantumFlapVaultV2 || [
-    brainAddr,
+  // 3) SynapseFloorCreditBank(pqVerifier, portal, bootstrapper)
+  const creditBankArgs = argsMeta.SynapseFloorCreditBank || [
     pqAddr,
-    BSC.portal,
-    BSC.pancakeRouter,
-    BSC.pancakeFactory,
-    BSC.wbnb,
+    deployment.protocol?.portal || BSC.portal,
     deployment.deployer,
   ];
-  const vaultCtorHex = coder
-    .encode(['address', 'address', 'address', 'address', 'address', 'address', 'address'], vaultArgs)
-    .slice(2);
+  const creditBankCtorHex = coder.encode(['address', 'address', 'address'], creditBankArgs).slice(2);
 
-  const targets = [
+  // 4) NeuroQuantumFlapVaultV3(VaultConfig memory cfg)
+  const rawVaultArg = Array.isArray(argsMeta.NeuroQuantumFlapVaultV3)
+    ? argsMeta.NeuroQuantumFlapVaultV3[0]
+    : argsMeta.NeuroQuantumFlapVaultV3;
+  const vaultConfig = rawVaultArg || {
+    brain: brainAddr,
+    pqVerifier: pqAddr,
+    creditBank: creditBankAddr,
+    portal: deployment.protocol?.portal || BSC.portal,
+    pancakeV2Router: deployment.protocol?.pancakeV2Router || BSC.pancakeV2Router,
+    pancakeV2Factory: deployment.protocol?.pancakeV2Factory || BSC.pancakeV2Factory,
+    pancakeV3Router: deployment.protocol?.pancakeV3Router || BSC.pancakeV3Router,
+    pancakeV3Factory: deployment.protocol?.pancakeV3Factory || BSC.pancakeV3Factory,
+    wbnb: deployment.protocol?.wbnb || BSC.wbnb,
+    bootstrapper: deployment.deployer,
+  };
+  const vaultCtorHex = coder.encode([VAULT_V3_CONFIG_TUPLE_TYPE], [vaultConfig]).slice(2);
+
+  // 5) SynapseUISchema() — zero-arg deterministic child deployed inside NeuroQuantumFlapVaultV3 constructor
+  return [
     {
       name: 'DualPQHookeVerifier',
       address: ethers.getAddress(pqAddr),
@@ -191,25 +232,24 @@ export function buildVerificationTargets(deployment) {
       constructorArgsHex: brainCtorHex,
     },
     {
-      name: 'NeuroQuantumFlapVaultV2',
+      name: 'SynapseFloorCreditBank',
+      address: ethers.getAddress(creditBankAddr),
+      contractIdentifier: 'SynapseFloorCreditBank.sol:SynapseFloorCreditBank',
+      constructorArgsHex: creditBankCtorHex,
+    },
+    {
+      name: 'NeuroQuantumFlapVaultV3',
       address: ethers.getAddress(vaultAddr),
-      contractIdentifier: 'NeuroQuantumFlapVaultV2.sol:NeuroQuantumFlapVaultV2',
+      contractIdentifier: 'NeuroQuantumFlapVaultV3.sol:NeuroQuantumFlapVaultV3',
       constructorArgsHex: vaultCtorHex,
     },
-  ];
-
-  // Also include deterministic child SynapseUISchema deployed inside NeuroQuantumFlapVaultV2 constructor
-  const uiSchemaAddr = c.SynapseUISchema || deployment.uiSchema || null;
-  if (uiSchemaAddr && ethers.isAddress(uiSchemaAddr)) {
-    targets.push({
+    {
       name: 'SynapseUISchema',
       address: ethers.getAddress(uiSchemaAddr),
       contractIdentifier: 'lib/SynapseSchemaLib.sol:SynapseUISchema',
       constructorArgsHex: '',
-    });
-  }
-
-  return targets;
+    },
+  ];
 }
 
 export async function querySourcifyV2(address, { chainId = BSC.chainId, fetchImpl = globalThis.fetch } = {}) {
@@ -365,8 +405,8 @@ export async function runVerifyAll(argv = process.argv.slice(2)) {
   sanitizeTmpDir();
   const args = parseCliArgs(argv);
   const dryRun = Boolean(args['dry-run']);
-  const submitMissing = !dryRun && (args.submit !== 'false');
-  const deploymentFile = path.resolve(String(args.deployment || DEFAULT_DEPLOYMENT_FILE));
+  const submitMissing = !dryRun && args.submit !== 'false';
+  const deploymentFile = resolveDefaultDeploymentPath(args.deployment || null, dryRun);
   const dep = loadJsonIfExists(deploymentFile, null);
   if (!dep) {
     throw new Error(
@@ -395,7 +435,7 @@ export async function runVerifyAll(argv = process.argv.slice(2)) {
         address: t.address,
         contractIdentifier: t.contractIdentifier,
         compilerVersion: compilerVersionV,
-        standardInputFile: path.basename(std.path),
+        standardInputFile: path.relative(ARTIFACTS_DIR, std.path),
         alignment,
         constructorArgsBytes: t.constructorArgsHex.length / 2,
         sourcifyEndpoint: `${BSC.sourcifyBaseUrl}/verify/${BSC.chainId}/${t.address}`,
@@ -477,13 +517,15 @@ export async function runVerifyAll(argv = process.argv.slice(2)) {
 
   const output = {
     mode: dryRun ? 'dry-run' : 'live-verify',
+    schema: 'SYNAPSE-Q-V3-VERIFY-REPORT',
+    deploymentFile: path.basename(deploymentFile),
     chainId: BSC.chainId,
     auditedAt: new Date().toISOString(),
     bscscanApiKeyConfigured: apiKeyConfigured,
     totalContracts: report.length,
-    allVerifiedDual: dryRun
-      ? null
-      : report.every((r) => r.sourcify?.ok && r.bscscan?.ok),
+    expectedContracts: 5,
+    allTargetsReady: report.length === 5,
+    allVerifiedDual: dryRun ? null : report.length === 5 && report.every((r) => r.sourcify?.ok && r.bscscan?.ok),
     report,
   };
 

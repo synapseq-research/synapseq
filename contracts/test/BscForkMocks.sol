@@ -5,10 +5,12 @@ import {IPortalTypes} from "../flap/IPortal.sol";
 import {YulActorCriticBrain} from "../YulActorCriticBrain.sol";
 import {SynapseMathLib} from "../lib/SynapseMathLib.sol";
 import {BscPqcAndCas20Lib} from "../lib/BscPqcAndCas20Lib.sol";
+import {IFlashBurnReceiver, IPancakeV3SmartRouter, IPancakeRouter02Minimal} from "../NeuroQuantumFlapVaultV3.sol";
+import {SynapseFloorCreditBank} from "../SynapseFloorCreditBank.sol";
 
 /// @title MockHookePrecompile71
 /// @notice Simulates BSC BEP-736 Hooke native ML-DSA-65 precompile at `0x71` on Anvil BSC Fork.
-///         Uses the REAL BSC Mainnet deployed ML-DSA-65 EVM verifier (`0xaf96...7126`) under the hood.
+///         Delegates to the BSC Mainnet ML-DSA-65 EVM verifier (`0xaf96...7126`).
 contract MockHookePrecompile71 {
     address internal constant REAL_ML_VERIFIER = 0xaf966D966D97883a8Bb52f57a8933AC36FB77126;
 
@@ -34,7 +36,7 @@ contract MockHookePrecompile71 {
 
 /// @title MockHookePrecompile72
 /// @notice Simulates BSC BEP-736 Hooke native SLH-DSA-128s precompile at `0x72` on Anvil BSC Fork.
-///         Uses the REAL BSC Mainnet deployed Glaux SLH-DSA-128s EVM verifier (`0xaa9b...5011`) under the hood.
+///         Delegates to the BSC Mainnet SLH-DSA-128s EVM verifier (`0xaa9b...5011`).
 contract MockHookePrecompile72 {
     address internal constant REAL_SLH_VERIFIER = 0xaA9B58FF401A68C546c6367549f37A8E91D45011;
     bytes4 internal constant SEL_VERIFY_PURE = 0x3187b2d4;
@@ -63,8 +65,8 @@ contract MockHookePrecompile72 {
 /// @title MockFlapTaxToken
 /// @notice ERC-20 with configurable transfer tax and optional transfer-to-DEAD tax for fork testing.
 contract MockFlapTaxToken {
-    string public name = "SYNAPSE PQ27 Test";
-    string public symbol = "SYNPQ";
+    string public name = "SynapseQ V3 Test";
+    string public symbol = "SYNQ";
     uint8 public constant decimals = 18;
     uint256 public totalSupply = 1_000_000_000 ether;
 
@@ -72,7 +74,7 @@ contract MockFlapTaxToken {
     address public taxProcessor;
     address public feeCollector;
     uint16 public transferTaxBps;
-    uint16 public deadTransferTaxBps; // Optional transfer-to-DEAD burn tax for high-tax LTV tests
+    uint16 public deadTransferTaxBps;
     mapping(address => bool) public taxExempt;
 
     mapping(address => uint256) public balanceOf;
@@ -125,12 +127,12 @@ contract MockFlapTaxToken {
 }
 
 /// @title MockFlapPortalCurve
-/// @notice Realistic Flap V6 bonding curve Portal mock with live x*y=k pricing, 3% BNB tax rebate,
-///         and arbitrary `uint8 status` override for testing Staged/InDuel/future-enum dust V2 resistance.
+/// @notice Flap V6 bonding curve Portal mock with live x*y=k pricing, 3% BNB tax rebate,
+///         and arbitrary `uint8 status` / `dexPool` override for V2/V3 graduation and dust-pool tests.
 contract MockFlapPortalCurve {
     MockFlapTaxToken public token;
     address payable public vaultTaxReceiver;
-    uint8 public rawStatus = 1; // 1 = Tradable, 4 = DEX, 5 = Staged, 7 = future enum!
+    uint8 public rawStatus = 1; // 1 = Tradable, 4 = DEX, 5 = Staged
     address public dexPool;
 
     uint256 public virtualBnbReserve = 20 ether;
@@ -158,7 +160,6 @@ contract MockFlapPortalCurve {
     }
 
     function getTokenV8(address) external view returns (bytes memory) {
-        // Return exact 18-word ABI encoding matching BSC Flap Portal getTokenV8 with arbitrary uint8 status!
         uint256 price = (virtualBnbReserve * 1e18) / virtualTokenReserve;
         uint256 circ = 1_000_000_000 ether - virtualTokenReserve;
         bytes memory out = new bytes(576);
@@ -167,14 +168,14 @@ contract MockFlapPortalCurve {
         uint256 tax = buyTaxBps;
         address pl = dexPool;
         assembly {
-            mstore(add(out, 0x20), st) // word 0: status
-            mstore(add(out, 0x40), res) // word 1: reserve
-            mstore(add(out, 0x60), circ) // word 2: circulatingSupply
-            mstore(add(out, 0x80), price) // word 3: price
-            mstore(add(out, 0xa0), 6) // word 4: tokenVersion
-            mstore(add(out, 0x1a0), tax) // word 12: buyTaxRate
-            mstore(add(out, 0x1c0), tax) // word 13: sellTaxRate
-            mstore(add(out, 0x1e0), pl) // word 14: pool
+            mstore(add(out, 0x20), st)
+            mstore(add(out, 0x40), res)
+            mstore(add(out, 0x60), circ)
+            mstore(add(out, 0x80), price)
+            mstore(add(out, 0xa0), 6)
+            mstore(add(out, 0x1a0), tax)
+            mstore(add(out, 0x1c0), tax)
+            mstore(add(out, 0x1e0), pl)
             return(add(out, 0x20), 576)
         }
     }
@@ -201,6 +202,167 @@ contract MockFlapPortalCurve {
     }
 }
 
+/// @title MockPancakeV3Pool
+/// @notice Minimal PancakeSwap V3 pool mock exposing `token0`, `token1`, `fee`, `liquidity`, and `slot0`.
+contract MockPancakeV3Pool {
+    address public immutable token0;
+    address public immutable token1;
+    uint24 public immutable fee;
+    uint160 public sqrtPriceX96;
+    uint128 public liquidity;
+
+    constructor(address tokenA, address tokenB, uint24 fee_, uint160 initSqrtPriceX96) {
+        (token0, token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
+        fee = fee_;
+        sqrtPriceX96 = initSqrtPriceX96;
+        liquidity = 1_000_000 ether;
+    }
+
+    function setSqrtPriceX96(uint160 nextSqrtPriceX96) external {
+        sqrtPriceX96 = nextSqrtPriceX96;
+    }
+
+    function setLiquidity(uint128 nextLiquidity) external {
+        liquidity = nextLiquidity;
+    }
+
+    function slot0()
+        external
+        view
+        returns (
+            uint160 sqrtPriceX96_,
+            int24 tick,
+            uint16 observationIndex,
+            uint16 observationCardinality,
+            uint16 observationCardinalityNext,
+            uint32 feeProtocol,
+            bool unlocked
+        )
+    {
+        return (sqrtPriceX96, 0, 0, 1, 1, 0, true);
+    }
+}
+
+/// @title MockPancakeV3Factory
+/// @notice Minimal PancakeSwap V3 factory mock registering canonical `(token0, token1, fee) => pool` mappings.
+contract MockPancakeV3Factory {
+    mapping(address => mapping(address => mapping(uint24 => address))) private _pools;
+
+    function setPool(address tokenA, address tokenB, uint24 fee_, address pool) external {
+        (address t0, address t1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
+        _pools[t0][t1][fee_] = pool;
+        _pools[t1][t0][fee_] = pool;
+    }
+
+    function getPool(address tokenA, address tokenB, uint24 fee_) external view returns (address) {
+        return _pools[tokenA][tokenB][fee_];
+    }
+}
+
+/// @title MockPancakeV3Router
+/// @notice Minimal PancakeSwap V3 SmartRouter mock supporting `exactInputSingle` against `MockPancakeV3Pool`.
+contract MockPancakeV3Router is IPancakeV3SmartRouter {
+    MockPancakeV3Pool public immutable pool;
+
+    constructor(address pool_) {
+        pool = MockPancakeV3Pool(pool_);
+    }
+
+    function exactInputSingle(ExactInputSingleParams calldata params)
+        external
+        payable
+        override
+        returns (uint256 amountOut)
+    {
+        require(params.fee == pool.fee(), "BAD_FEE");
+        require(
+            (params.tokenIn == pool.token0() && params.tokenOut == pool.token1())
+                || (params.tokenIn == pool.token1() && params.tokenOut == pool.token0()),
+            "BAD_PAIR"
+        );
+        require(BscPqcAndCas20Lib.transferFromNoCodeCheck(params.tokenIn, msg.sender, address(this), params.amountIn), "PULL_FAIL");
+
+        bool outIsToken0 = (params.tokenOut == pool.token0());
+        uint256 priceWei = SynapseMathLib.priceFromSqrtPriceX96(pool.sqrtPriceX96(), outIsToken0);
+        require(priceWei > 0, "ZERO_PRICE");
+
+        uint256 netIn = (params.amountIn * (1_000_000 - uint256(params.fee))) / 1_000_000;
+        amountOut = (netIn * 1e18) / priceWei;
+        require(amountOut >= params.amountOutMinimum && amountOut > 0, "SLIPPAGE");
+
+        require(BscPqcAndCas20Lib.transferNoCodeCheck(params.tokenOut, params.recipient, amountOut), "OUT_FAIL");
+    }
+}
+
+/// @title MockFlashBurnArbitrageur
+/// @notice Zero-capital flash Dutch burn arbitrageur: starts with 0 BNB & 0 tokens, uses part of `bnbPayout`
+///         to buy `requiredBurnTokens` on PancakeSwap V2, delivers tokens to burn, and pockets net BNB profit.
+contract MockFlashBurnArbitrageur is IFlashBurnReceiver {
+    address public constant DEAD = 0x000000000000000000000000000000000000dEaD;
+    uint256 public totalProfitWei;
+
+    receive() external payable {}
+
+    function onFlashBurnAuction(address token, uint256 requiredBurnTokens, uint256 bnbPayout, bytes calldata data)
+        external
+        payable
+        override
+    {
+        require(msg.value == bnbPayout, "BAD_PAYOUT");
+        (address router, address wbnb, uint256 swapBnbWei, bool sendBackToVault) =
+            abi.decode(data, (address, address, uint256, bool));
+        require(swapBnbWei < bnbPayout, "NO_SPREAD");
+
+        address[] memory path = new address[](2);
+        path[0] = wbnb;
+        path[1] = token;
+        uint256 balBefore = BscPqcAndCas20Lib.balanceOfNoCodeCheck(token, address(this));
+        IPancakeRouter02Minimal(router).swapExactETHForTokensSupportingFeeOnTransferTokens{value: swapBnbWei}(
+            1, path, address(this), block.timestamp
+        );
+        uint256 bought = BscPqcAndCas20Lib.balanceOfNoCodeCheck(token, address(this)) - balBefore;
+        require(bought >= requiredBurnTokens, "SHORT_BUY");
+
+        if (sendBackToVault) {
+            // Send enough so vault burns >= requiredBurnTokens after any transfer tax
+            require(BscPqcAndCas20Lib.transferNoCodeCheck(token, msg.sender, bought), "XFER_VAULT_FAIL");
+        } else {
+            require(BscPqcAndCas20Lib.transferNoCodeCheck(token, DEAD, bought), "XFER_DEAD_FAIL");
+        }
+
+        totalProfitWei += (bnbPayout - swapBnbWei);
+    }
+}
+
+/// @title MockMaliciousFlashBurner
+/// @notice Adversarial flash burn receiver testing under-burn, theft, and cross-contract default-credit theft.
+contract MockMaliciousFlashBurner is IFlashBurnReceiver {
+    address public constant DEAD = 0x000000000000000000000000000000000000dEaD;
+
+    receive() external payable {}
+
+    function onFlashBurnAuction(address token, uint256 requiredBurnTokens, uint256, bytes calldata data)
+        external
+        payable
+        override
+    {
+        (uint8 mode, address target, uint256 extraId) = abi.decode(data, (uint8, address, uint256));
+        if (mode == 0) {
+            // Mode 0: Pocket BNB and burn nothing
+            return;
+        } else if (mode == 1) {
+            // Mode 1: Under-burn by 1 token (even if receiver already holds tokens)
+            uint256 underAmt = requiredBurnTokens > 1 ether ? requiredBurnTokens - 1 ether : 0;
+            if (underAmt > 0) {
+                BscPqcAndCas20Lib.transferNoCodeCheck(token, DEAD, underAmt);
+            }
+        } else if (mode == 2) {
+            // Mode 2: Attempt to steal circulating drop via CreditBank.defaultAndBurn during flash callback
+            SynapseFloorCreditBank(payable(target)).defaultAndBurn(extraId);
+        }
+    }
+}
+
 /// @title MockBurnToDeadNoSupplyDropToken
 /// @notice Implements `burn(uint256)` by transferring to `DEAD` without reducing `totalSupply`.
 contract MockBurnToDeadNoSupplyDropToken is MockFlapTaxToken {
@@ -216,7 +378,6 @@ contract MockBurnToDeadNoSupplyDropToken is MockFlapTaxToken {
 contract MockNonCanonicalReturnToken {
     function transfer(address, uint256) external pure returns (bool) {
         assembly {
-            // Write 2 into word 0 and return 4096 bytes of junk (return-bomb + non-canonical boolean!)
             mstore(0x00, 2)
             return(0x00, 4096)
         }
@@ -263,12 +424,11 @@ contract BrainGasBenchHarness {
         gasUsed = g0 - gasleft();
     }
 
-    /// @notice Measures realistic in-tx WARM `evolveAndInfer` gas (matching `pulseNeuralBurn` after `inferSmoothed`).
     function measureEvolveGasWarm(YulActorCriticBrain brain, int16[8] calldata x, int32 rewardQ12)
         external
         returns (uint256 warmGasUsed, bool evolved, int32 tdErr, YulActorCriticBrain.NeuralPolicy memory policy)
     {
-        brain.inferSmoothed(x); // Warms weight/state slots identically to pulseNeuralBurn pre-swap!
+        brain.inferSmoothed(x);
         uint256 g0 = gasleft();
         (policy, evolved, tdErr) = brain.evolveAndInfer(x, rewardQ12);
         warmGasUsed = g0 - gasleft();
@@ -284,6 +444,10 @@ contract BrainGasBenchHarness {
 
     function probeSignedRelDev(uint256 a, uint256 b) external pure returns (int16) {
         return SynapseMathLib.signedRelDevQ12(a, b);
+    }
+
+    function probePriceFromSqrtPriceX96(uint160 sqrtPriceX96, bool tokenIsToken0) external pure returns (uint256) {
+        return SynapseMathLib.priceFromSqrtPriceX96(sqrtPriceX96, tokenIsToken0);
     }
 
     function probeNonCanonicalTransfer(address badToken) external returns (bool) {

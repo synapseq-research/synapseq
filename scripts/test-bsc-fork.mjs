@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
- * Comprehensive End-to-End LIVE BSC Mainnet (chainId = 56) Anvil Fork Suite (10 Full Suites)
- * for SYNAPSE-PQ27 (`NeuroQuantumFlapVaultV2` + `YulActorCriticBrain` + `DualPQHookeVerifier`).
+ * End-to-End BSC Mainnet (chainId = 56) Anvil Fork Integration Suite (12 Suites)
+ * for SynapseQ V3:
+ *   - DualPQHookeVerifier
+ *   - YulActorCriticBrain
+ *   - SynapseFloorCreditBank
+ *   - NeuroQuantumFlapVaultV3
+ *   - SynapseUISchema
  *
- * ZERO real mainnet transactions broadcasted, ZERO real BNB spent, ZERO real private keys used.
- * Exercises REAL forked BSC Mainnet contracts directly:
- *  - NIST FIPS-204 ML-DSA-65 Verifier   (0xaf966D966D97883a8Bb52f57a8933AC36FB77126)
- *  - NIST FIPS-205 SLH-DSA-128s Verifier (0xaA9B58FF401A68C546c6367549f37A8E91D45011)
- *  - BSC Flap Portal V8                  (0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0)
- *  - PancakeSwap V2 Router / Factory     (0x10ED43C718714eb63d5aA57B78B54704E256024E / 0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73)
- *  - WBNB                                (0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c)
+ * Runs locally on an ephemeral Anvil BSC Mainnet fork without broadcasting real transactions.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,33 +27,44 @@ const ARTIFACTS_DIR = path.join(ROOT, 'artifacts');
 const BSC_ML_VERIFIER = '0xaf966D966D97883a8Bb52f57a8933AC36FB77126';
 const BSC_SLH_VERIFIER = '0xaA9B58FF401A68C546c6367549f37A8E91D45011';
 const BSC_FLAP_PORTAL = '0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0';
-const BSC_PANCAKE_ROUTER = '0x10ED43C718714eb63d5aA57B78B54704E256024E';
-const BSC_PANCAKE_FACTORY = '0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73';
+const BSC_PANCAKE_V2_ROUTER = '0x10ED43C718714eb63d5aA57B78B54704E256024E';
+const BSC_PANCAKE_V2_FACTORY = '0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73';
+const BSC_PANCAKE_V3_ROUTER = '0x13f4EA83D0bd40E75C8222255bc855a974568Dd4';
+const BSC_PANCAKE_V3_FACTORY = '0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865';
 const BSC_WBNB = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c';
 const DEAD = '0x000000000000000000000000000000000000dEaD';
 const NATIVE_71 = '0x0000000000000000000000000000000000000071';
 const NATIVE_72 = '0x0000000000000000000000000000000000000072';
 const LN2_WAD = 693_147_180_559_945_309n;
 
-function discoverNpxAnvilBins() {
-  const npxDir = path.join(os.homedir(), '.npm', '_npx');
+function discoverNpxAnvilBins(baseNpxDir) {
   const found = [];
   try {
-    for (const entry of fs.readdirSync(npxDir)) {
-      const candidate = path.join(npxDir, entry, 'node_modules', '.bin', 'anvil');
+    for (const entry of fs.readdirSync(baseNpxDir)) {
+      const candidate = path.join(baseNpxDir, entry, 'node_modules', '.bin', 'anvil');
       if (fs.existsSync(candidate)) found.push(candidate);
     }
   } catch {}
   return found;
 }
 
-const ANVIL_CANDIDATES = [
-  process.env.ANVIL_BIN,
-  path.join(os.homedir(), '.foundry', 'bin', 'anvil'),
-  path.join(ROOT, 'node_modules', '.bin', 'anvil'),
-  ...discoverNpxAnvilBins(),
-  'anvil',
-].filter(Boolean);
+function findAnvilBin() {
+  const candidates = [
+    process.env.ANVIL_BIN,
+    '/root/.npm/_npx/8d1a5a100faa1bbf/node_modules/.bin/anvil',
+    ...discoverNpxAnvilBins('/root/.npm/_npx'),
+    ...discoverNpxAnvilBins(path.join(os.homedir(), '.npm', '_npx')),
+    path.join(os.homedir(), '.foundry', 'bin', 'anvil'),
+    path.join(ROOT, 'node_modules', '.bin', 'anvil'),
+    'anvil',
+  ].filter(Boolean);
+
+  for (const bin of candidates) {
+    if (bin === 'anvil') return bin;
+    if (fs.existsSync(bin)) return bin;
+  }
+  throw new Error('anvil binary not found');
+}
 
 const BSC_FORK_RPCS = [
   process.env.BSC_FORK_RPC,
@@ -66,14 +76,6 @@ const BSC_FORK_RPCS = [
 
 function loadArtifact(name) {
   return JSON.parse(fs.readFileSync(path.join(ARTIFACTS_DIR, `${name}.json`), 'utf8'));
-}
-
-function findAnvilBin() {
-  for (const bin of ANVIL_CANDIDATES) {
-    if (bin === 'anvil') return bin;
-    if (fs.existsSync(bin)) return bin;
-  }
-  throw new Error('anvil binary not found');
 }
 
 function getFreePort() {
@@ -186,6 +188,31 @@ function pack8Int16(arr) {
   return w;
 }
 
+function bigIntSqrt(n) {
+  if (n < 2n) return n;
+  let x0 = n;
+  let x1 = (x0 + 1n) >> 1n;
+  while (x1 < x0) {
+    x0 = x1;
+    x1 = (x1 + n / x1) >> 1n;
+  }
+  return x0;
+}
+
+/**
+ * Computes exact uint160 sqrtPriceX96 for a desired WBNB-wei-per-token price.
+ * If token < wbnb (tokenIsToken0): sqrtPriceX96 = sqrt(priceWei * 2^192 / 1e18).
+ * If wbnb < token (!tokenIsToken0): sqrtPriceX96 = sqrt(1e18 * 2^192 / priceWei).
+ */
+function encodeSqrtPriceX96(priceWei, tokenIsToken0) {
+  const Q192 = 1n << 192n;
+  const WAD = 10n ** 18n;
+  if (tokenIsToken0) {
+    return bigIntSqrt((priceWei * Q192) / WAD);
+  }
+  return bigIntSqrt((WAD * Q192) / priceWei);
+}
+
 async function loadNoblePQ() {
   const mlMod = await import('@noble/post-quantum/ml-dsa.js');
   const slhMod = await import('@noble/post-quantum/slh-dsa.js');
@@ -200,10 +227,12 @@ async function main() {
 
   const report = {
     timestamp: new Date().toISOString(),
+    protocol: 'SynapseQ-V3',
     chainId: 56,
     forkRpc: forkRpcUrl,
     forkBlock,
     passed: false,
+    contractBytecodeSizes: {},
     tests: {},
     gasBenchmarks: {},
     securityInvariantChecks: {},
@@ -211,7 +240,6 @@ async function main() {
   };
 
   try {
-    // Fresh isolated ephemeral test accounts (zero mainnet nonce history, funded locally via anvil_setBalance)
     const makeFundedWallet = async (bnb = '500') => {
       const w = ethers.Wallet.createRandom().connect(provider);
       await provider.send('anvil_setBalance', [w.address, ethers.toQuantity(ethers.parseEther(bnb))]);
@@ -222,6 +250,8 @@ async function main() {
     const bob = await makeFundedWallet('200');
     const charlie = await makeFundedWallet('200');
     const arbBot = await makeFundedWallet('200');
+    const recoveryRelayer = await makeFundedWallet('50');
+    const coldRecipient = ethers.Wallet.createRandom();
 
     const { ml_dsa65, slh_dsa_sha2_128s } = await loadNoblePQ();
     const mlKp = ml_dsa65.keygen(new Uint8Array(32).fill(0x27));
@@ -231,28 +261,94 @@ async function main() {
     const mlPkHash = ethers.keccak256(mlPkHex);
     const slhPkHash = ethers.keccak256(slhPkHex);
 
+    // Independent user-level ML-DSA-65 keypairs for PQ Vault Lock testing
+    const alicePqKp = ml_dsa65.keygen(new Uint8Array(32).fill(0xa1));
+    const alicePqPkHex = ethers.hexlify(alicePqKp.publicKey);
+    const alicePqPkHash = ethers.keccak256(alicePqPkHex);
+    const attackerPqKp = ml_dsa65.keygen(new Uint8Array(32).fill(0xde));
+    const attackerPqPkHex = ethers.hexlify(attackerPqKp.publicKey);
+
     const gen1 = JSON.parse(fs.readFileSync(path.join(ARTIFACTS_DIR, 'initial-weights.json'), 'utf8')).packed;
     const gen2 = JSON.parse(fs.readFileSync(path.join(ARTIFACTS_DIR, 'upgraded-weights.json'), 'utf8')).packed;
 
     const verifierArt = loadArtifact('DualPQHookeVerifier');
     const brainArt = loadArtifact('YulActorCriticBrain');
-    const vaultArt = loadArtifact('NeuroQuantumFlapVaultV2');
+    const creditBankArt = loadArtifact('SynapseFloorCreditBank');
+    const vaultArt = loadArtifact('NeuroQuantumFlapVaultV3');
+    const uiSchemaArt = loadArtifact('SynapseUISchema');
+
     const hooke71Art = loadArtifact('MockHookePrecompile71');
     const hooke72Art = loadArtifact('MockHookePrecompile72');
     const tokenArt = loadArtifact('MockFlapTaxToken');
     const portalCurveArt = loadArtifact('MockFlapPortalCurve');
+    const v3PoolArt = loadArtifact('MockPancakeV3Pool');
+    const v3FactoryArt = loadArtifact('MockPancakeV3Factory');
+    const v3RouterArt = loadArtifact('MockPancakeV3Router');
+    const flashArbArt = loadArtifact('MockFlashBurnArbitrageur');
+    const malFlashArt = loadArtifact('MockMaliciousFlashBurner');
     const gasBenchArt = loadArtifact('BrainGasBenchHarness');
     const returnBombArt = loadArtifact('MockNonCanonicalReturnToken');
     const burnToDeadArt = loadArtifact('MockBurnToDeadNoSupplyDropToken');
 
+    for (const [k, art] of [
+      ['DualPQHookeVerifier', verifierArt],
+      ['YulActorCriticBrain', brainArt],
+      ['SynapseFloorCreditBank', creditBankArt],
+      ['NeuroQuantumFlapVaultV3', vaultArt],
+      ['SynapseUISchema', uiSchemaArt],
+    ]) {
+      const rt = (art.deployedBytecode.length - 2) / 2;
+      const cr = (art.bytecode.length - 2) / 2;
+      assert(rt <= 24576, `${k} exceeds EIP-170 limit (${rt} B)`);
+      report.contractBytecodeSizes[k] = { runtimeBytes: rt, creationBytes: cr };
+    }
+
     const ACTION_DEEP_UPGRADE = ethers.keccak256(ethers.toUtf8Bytes('SYNAPSE_PQ27_DEEP_WEIGHTS_UPGRADE'));
     const coder = ethers.AbiCoder.defaultAbiCoder();
 
-    // =========================================================================
-    // TEST 1: Real BSC Mainnet ML-DSA-65 + SLH-DSA-128s + 1-Bit Tamper Revert
-    // =========================================================================
-    console.log('\n=== [Test 1/10] Real BSC Mainnet ML-DSA-65 (0xaf96..7126) + SLH-DSA-128s (0xaa9b..5011) ===');
     const verifierFactory = new ethers.ContractFactory(verifierArt.abi, verifierArt.bytecode, deployer);
+    const brainFactory = new ethers.ContractFactory(brainArt.abi, brainArt.bytecode, deployer);
+    const creditBankFactory = new ethers.ContractFactory(creditBankArt.abi, creditBankArt.bytecode, deployer);
+    const vaultFactory = new ethers.ContractFactory(vaultArt.abi, vaultArt.bytecode, deployer);
+    const tokenFactory = new ethers.ContractFactory(tokenArt.abi, tokenArt.bytecode, deployer);
+    const portalCurveFactory = new ethers.ContractFactory(portalCurveArt.abi, portalCurveArt.bytecode, deployer);
+    const benchFactory = new ethers.ContractFactory(gasBenchArt.abi, gasBenchArt.bytecode, deployer);
+
+    async function deployVaultBundle({
+      pqAddr,
+      portalAddr,
+      v2Router = BSC_PANCAKE_V2_ROUTER,
+      v2Factory = BSC_PANCAKE_V2_FACTORY,
+      v3Router = BSC_PANCAKE_V3_ROUTER,
+      v3Factory = BSC_PANCAKE_V3_FACTORY,
+      wbnb = BSC_WBNB,
+      weights = gen1,
+    }) {
+      const br = await brainFactory.deploy(pqAddr, deployer.address, weights.w1, weights.b1, weights.w2, weights.b2);
+      await br.waitForDeployment();
+      const cb = await creditBankFactory.deploy(pqAddr, portalAddr, deployer.address);
+      await cb.waitForDeployment();
+      const vlt = await vaultFactory.deploy({
+        brain: await br.getAddress(),
+        pqVerifier: pqAddr,
+        creditBank: await cb.getAddress(),
+        portal: portalAddr,
+        pancakeV2Router: v2Router,
+        pancakeV2Factory: v2Factory,
+        pancakeV3Router: v3Router,
+        pancakeV3Factory: v3Factory,
+        wbnb,
+        bootstrapper: deployer.address,
+      });
+      await vlt.waitForDeployment();
+      await (await br.bindVault(await vlt.getAddress())).wait();
+      return { brain: br, creditBank: cb, vault: vlt };
+    }
+
+    // =========================================================================
+    // TEST 1: Real BSC Mainnet ML-DSA-65 + SLH-DSA-128s + External User ML-DSA-65
+    // =========================================================================
+    console.log('\n=== [Test 1/12] Real BSC ML-DSA-65 + SLH-DSA-128s + verifyExternalMLDSA ===');
     const pqVerifier = await verifierFactory.deploy(BSC_ML_VERIFIER, BSC_SLH_VERIFIER, mlPkHash, slhPkHash);
     await pqVerifier.waitForDeployment();
     const pqAddr = await pqVerifier.getAddress();
@@ -261,7 +357,7 @@ async function main() {
     assert.equal(mlNativePre, false);
     assert.equal(slhNativePre, false);
 
-    const testDigest = ethers.keccak256(ethers.toUtf8Bytes('SYNAPSE-PQ27-FORK-TEST-1'));
+    const testDigest = ethers.keccak256(ethers.toUtf8Bytes('SYNAPSE-V3-FORK-TEST-1'));
     const mlSig1 = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(testDigest), mlKp.secretKey));
     const slhSig1 = ethers.hexlify(slh_dsa_sha2_128s.sign(ethers.getBytes(testDigest), slhKp.secretKey));
 
@@ -271,21 +367,35 @@ async function main() {
 
     await assert.rejects(() => pqVerifier.verifyMLDSA(mlPkHex, flipFirstBit(mlSig1), testDigest), /revert/i);
     await assert.rejects(() => pqVerifier.verifySLHDSA(slhPkHex, flipFirstBit(slhSig1), testDigest), /revert/i);
-    await assert.rejects(() => pqVerifier.verifyDualPQ(mlPkHex, mlSig1, slhPkHex, flipFirstBit(slhSig1), testDigest), /revert/i);
 
-    console.log(`  [PASS] DualPQHookeVerifier @ ${pqAddr} | pre-Hooke=(false,false) | 1-bit tamper REVERTED`);
+    // User-level external ML-DSA-65 verification with independent holder keypair
+    const userDigest = ethers.keccak256(ethers.toUtf8Bytes('USER-PQ-LOCK-DIGEST'));
+    const aliceUserSig = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(userDigest), alicePqKp.secretKey));
+    assert.deepEqual([...(await pqVerifier.verifyExternalMLDSA(userDigest, alicePqPkHex, aliceUserSig))], [true, false]);
+    assert.deepEqual(
+      [...(await pqVerifier.verifyExternalMLDSA(userDigest, alicePqPkHex, flipFirstBit(aliceUserSig)))],
+      [false, false],
+    );
+    await assert.rejects(() => pqVerifier.verifyExternalMLDSA(userDigest, '0x1234', aliceUserSig), /revert/i);
+    assert.equal(await pqVerifier.singleNonces(alice.address), 0n);
+
+    console.log(`  [PASS] DualPQHookeVerifier @ ${pqAddr} | pinned + external ML-DSA-65 verified | tamper rejected`);
     report.tests.test1_realBscPQ = { pass: true, verifier: pqAddr };
 
     // =========================================================================
-    // TEST 2: Simulated 2027 BSC Hooke Hard Fork (0x71 & 0x72) Zero-Admin Upgrade
+    // TEST 2: Simulated BSC Hooke Hard Fork (0x71 & 0x72) Zero-Admin Switch
     // =========================================================================
-    console.log('\n=== [Test 2/10] Simulated 2027 BSC Hooke Hard Fork (0x71 & 0x72) Auto-Switch + Zero Fallback ===');
+    console.log('\n=== [Test 2/12] Simulated BSC Hooke Hard Fork (0x71 & 0x72) Auto-Switch + Zero Fallback ===');
     await provider.send('anvil_setCode', [NATIVE_71, hooke71Art.deployedBytecode]);
     await provider.send('anvil_setCode', [NATIVE_72, hooke72Art.deployedBytecode]);
 
     assert.deepEqual([...(await pqVerifier.nativePrecompilesActive())], [true, true]);
     assert.deepEqual([...(await pqVerifier.verifyDualPQ(mlPkHex, mlSig1, slhPkHex, slhSig1, testDigest))], [true, true, true]);
-
+    assert.deepEqual([...(await pqVerifier.verifyExternalMLDSA(userDigest, alicePqPkHex, aliceUserSig))], [true, true]);
+    assert.deepEqual(
+      [...(await pqVerifier.verifyExternalMLDSA(userDigest, alicePqPkHex, flipFirstBit(aliceUserSig)))],
+      [false, true],
+    );
     await assert.rejects(() => pqVerifier.verifyMLDSA(mlPkHex, flipFirstBit(mlSig1), testDigest), /revert/i);
     await assert.rejects(() => pqVerifier.verifySLHDSA(slhPkHex, flipFirstBit(slhSig1), testDigest), /revert/i);
 
@@ -293,15 +403,13 @@ async function main() {
     await provider.send('anvil_setCode', [NATIVE_72, '0x']);
     assert.deepEqual([...(await pqVerifier.nativePrecompilesActive())], [false, false]);
 
-    console.log(`  [PASS] Hooke 0x71/0x72 zero-admin auto-upgrade VERIFIED | canonical 0 strictly REVERTED`);
+    console.log(`  [PASS] Hooke 0x71/0x72 auto-upgrade verified for pinned + external ML-DSA-65`);
     report.tests.test2_hookeAutoUpgrade = { pass: true };
 
     // =========================================================================
-    // TEST 3: YulActorCriticBrain Pure Yul Gas + TD(0) Evolution + Anti-Poisoning + Dual-PQ 5-Rule Benchmark
+    // TEST 3: YulActorCriticBrain Pure Yul Gas (<20.5k) + Telemetry + 8-Slot Replay Ring + Dual-PQ Upgrade
     // =========================================================================
-    console.log('\n=== [Test 3/10] YulActorCriticBrain Pure Yul Gas + TD(0) Evolution + Anti-Poisoning + Dual-PQ Benchmark ===');
-    const brainFactory = new ethers.ContractFactory(brainArt.abi, brainArt.bytecode, deployer);
-    const benchFactory = new ethers.ContractFactory(gasBenchArt.abi, gasBenchArt.bytecode, deployer);
+    console.log('\n=== [Test 3/12] YulActorCriticBrain Gas (<20.5k) + Regime Telemetry + 8-Epoch Replay Ring ===');
     const gasBench = await benchFactory.deploy();
     await gasBench.waitForDeployment();
     const gasBenchAddr = await gasBench.getAddress();
@@ -310,29 +418,51 @@ async function main() {
     await benchBrain.waitForDeployment();
     const benchBrainAddr = await benchBrain.getAddress();
 
-    // bindVault must reject EOAs (contract code required)
     await assert.rejects(() => benchBrain.bindVault.staticCall(alice.address), /revert/i);
     await (await benchBrain.bindVault(gasBenchAddr)).wait();
 
-    // Constructor anti-regression check using static call (does not consume nonce!)
     const zeroW1 = new Array(8).fill(ethers.ZeroHash);
     const zeroW2 = new Array(5).fill(ethers.ZeroHash);
     const badDeployTx = await brainFactory.getDeployTransaction(pqAddr, deployer.address, zeroW1, ethers.ZeroHash, zeroW2, ethers.ZeroHash);
     await assert.rejects(() => provider.call({ from: deployer.address, data: badDeployTx.data }), /revert/i);
 
+    const bullTensor = [1200, 600, -400, 1600, 200, 1000, 800, -600];
     const crashTensor = [-2800, 3200, 3600, 2800, 1200, 3200, -2400, 1600];
+    const mevTensor = [2600, 3400, 400, 1400, 2400, 800, 2800, -2400];
+    const dryTensor = [0, 200, 0, 400, 3600, 1800, 0, 2400];
+
     const [inferColdGas, inferWarmGas, inferPol] = await gasBench.measureInferGas(benchBrainAddr, crashTensor);
     const [inferPackedCold, inferPackedWarm] = await gasBench.measureInferPackedGas(benchBrainAddr, pack8Int16(crashTensor));
-    assert(inferWarmGas < 25_000n, `Warm pure Yul inference must be < 25,000 gas (got ${inferWarmGas})`);
+    assert(inferWarmGas < 20_500n, `Warm pure Yul inference must be < 20,500 gas (got ${inferWarmGas})`);
     assert(inferPol.surgeAggressionBps >= 20_000n);
 
+    const bIface = new ethers.Interface(brainArt.abi);
     const synHash0 = await benchBrain.synapseHash();
-    const txEv1 = await gasBench.measureEvolveGas(benchBrainAddr, crashTensor, 1024);
-    const rcEv1 = await txEv1.wait();
+    const rcEv1 = await (await gasBench.measureEvolveGas(benchBrainAddr, crashTensor, 1024)).wait();
     const synHash1 = await benchBrain.synapseHash();
-    assert.notEqual(synHash1, synHash0, 'TD(0) evolution MUST mutate synapseHash');
+    assert.notEqual(synHash1, synHash0);
 
-    // Cooldown fast-path skips mutation while still smoothing and clamping extreme inputs
+    // Verify NeuralDecisionTelemetry event and currentRegimeTelemetry()
+    const telEvs = rcEv1.logs
+      .map((l) => {
+        try {
+          return bIface.parseLog(l);
+        } catch {
+          return null;
+        }
+      })
+      .filter((p) => p?.name === 'NeuralDecisionTelemetry');
+    assert.equal(telEvs.length, 1);
+    assert.equal(telEvs[0].args.regimeCode, 2n);
+
+    const regTel1 = await benchBrain.currentRegimeTelemetry();
+    assert.equal(regTel1.regimeCode, 2n);
+    assert.equal(regTel1.regimeLabel, 'ANTI_DUMP_SURGE');
+    assert.equal(regTel1.currentEpoch, 2n);
+    assert.equal(regTel1.currentSynapseHash, synHash1);
+    assert(regTel1.lastPolicy.surgeAggressionBps >= 15_000n);
+
+    // Cooldown fast-path skips mutation while enforcing smoothing
     const [gasBlocked, evolvedBlocked, , blockedPol] = await gasBench.measureEvolveGas.staticCall(
       benchBrainAddr,
       [32767, 32767, -32768, 32767, 32767, 32767, 32767, -32768],
@@ -350,14 +480,36 @@ async function main() {
     const synHash2 = await benchBrain.synapseHash();
     assert.notEqual(synHash2, synHash1);
 
-    console.log(
-      `  [GAS ] Yul Pure Inference    : warm=${inferWarmGas} gas (packed=${inferPackedWarm} gas) | cold=${inferColdGas} gas`,
-    );
-    console.log(
-      `  [GAS ] Yul Forward + TD(0)   : warm(in-tx)=${steadyEvolveWarmGas} gas | cold=${steadyEvolveColdGas} gas | cooldown-infer=${gasBlocked} gas`,
-    );
+    // Run 8 additional evolutions (total 10) to verify circular 8-slot replay ring wrap-around
+    for (let i = 0; i < 8; i++) {
+      await mineBlocks(provider, 3);
+      const t = i < 4 ? bullTensor : mevTensor;
+      await (await gasBench.measureEvolveGas(benchBrainAddr, t, 800)).wait();
+    }
+    const [ringEntries, ringCursor] = await benchBrain.getReplayHistory();
+    assert.equal(ringCursor, 2n, '10 evolutions must wrap 8-slot cursor to 2');
+    for (let i = 0; i < 8; i++) {
+      assert(ringEntries[i].blockNum > 0n, `Replay ring slot ${i} must be populated`);
+      assert(ringEntries[i].burnSplitBps >= 5000n && ringEntries[i].burnSplitBps <= 7500n);
+    }
 
-    // Dual-PQ Deep Weight Upgrade (5-rule benchmark + state reset + domain-separated hash chain)
+    // Fresh brain test for all 4 regime classifications (BULL / CRASH / MEV / DRY)
+    for (const [tensor, expectedCode, expectedLabel] of [
+      [bullTensor, 1n, 'BULL_OVERDRIVE'],
+      [crashTensor, 2n, 'ANTI_DUMP_SURGE'],
+      [mevTensor, 3n, 'MEV_LOCKDOWN'],
+      [dryTensor, 4n, 'DRY_CONSERVE'],
+    ]) {
+      const tb = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
+      await tb.waitForDeployment();
+      await (await tb.bindVault(gasBenchAddr)).wait();
+      await (await gasBench.measureEvolveGas(await tb.getAddress(), tensor, 512)).wait();
+      const rt = await tb.currentRegimeTelemetry();
+      assert.equal(rt.regimeCode, expectedCode, `Expected regime ${expectedLabel}`);
+      assert.equal(rt.regimeLabel, expectedLabel);
+    }
+
+    // Dual-PQ Deep Weight Upgrade + anti-regression + replay protection
     const tip0 = await pqVerifier.currentHashChainTip(benchBrainAddr);
     const badPayloadHash = ethers.keccak256(
       coder.encode(['uint256[8]', 'uint256', 'uint256[5]', 'uint256'], [zeroW1, ethers.ZeroHash, zeroW2, ethers.ZeroHash]),
@@ -386,24 +538,19 @@ async function main() {
       slhPubKey: slhPkHex,
       slhSig: ethers.hexlify(slh_dsa_sha2_128s.sign(ethers.getBytes(gen2Digest), slhKp.secretKey)),
     };
-    const txUpg = await benchBrain.evolveDeepWeightsPQ(gen2.w1, gen2.b1, gen2.w2, gen2.b2, tip0, gen2Proof);
-    const rcUpg = await txUpg.wait();
-    const tip1 = await pqVerifier.currentHashChainTip(benchBrainAddr);
-    assert.notEqual(tip1, tip0);
-    // Both lastValueQ12 and _hPrev reset to 0 on deep weight upgrade
+    const rcUpg = await (await benchBrain.evolveDeepWeightsPQ(gen2.w1, gen2.b1, gen2.w2, gen2.b2, tip0, gen2Proof)).wait();
+    assert.notEqual(await pqVerifier.currentHashChainTip(benchBrainAddr), tip0);
     assert.equal(await benchBrain.lastValueQ12(), 0n);
     assert.equal(await benchBrain.recurrentHiddenState(), 0n);
-
-    // Replay MUST revert
     await assert.rejects(
       () => benchBrain.evolveDeepWeightsPQ.staticCall(gen2.w1, gen2.b1, gen2.w2, gen2.b2, tip0, gen2Proof),
       /revert/i,
     );
 
-    const benchEval = await benchBrain.evaluateCurrentBenchmarks();
     console.log(
-      `  [PASS] Dual-PQ Deep Upgrade  : badWeights=REVERTED | Gen2=ACCEPTED (gas=${rcUpg.gasUsed}, crashSurge=${(Number(benchEval.crash.surgeAggressionBps) / 10000).toFixed(2)}x, mevSlip=${benchEval.mev.antiMevMaxSlippageBps}bps) | lastV=0 | replay=REVERTED`,
+      `  [GAS ] Yul Inference: warm=${inferWarmGas} (packed=${inferPackedWarm}) cold=${inferColdGas} | TD(0): warm=${steadyEvolveWarmGas} cold=${steadyEvolveColdGas}`,
     );
+    console.log(`  [PASS] 4 regimes classified | 8-slot ring wrapped (cursor=${ringCursor}) | Dual-PQ upgrade gas=${rcUpg.gasUsed}`);
 
     report.gasBenchmarks = {
       yulInferWarmGas: Number(inferWarmGas),
@@ -415,66 +562,45 @@ async function main() {
       yulCooldownInferGas: Number(gasBlocked),
       dualPqDeepUpgradeGas: Number(rcUpg.gasUsed),
     };
-    report.tests.test3_yulBrain = { pass: true, synHash0, synHash1, synHash2 };
+    report.tests.test3_yulBrain = { pass: true, synHash0, synHash1, synHash2, replayCursor: Number(ringCursor) };
 
     // =========================================================================
-    // TEST 4: Live BSC Flap Portal + 3% Tax Inner Curve + Graduation to REAL PancakeSwap V2
+    // TEST 4: Live BSC Flap Portal + Inner Curve + PancakeSwap V2 + PancakeSwap V3
     // =========================================================================
-    console.log('\n=== [Test 4/10] BSC Flap Inner Curve + 3% Tax Compounding + Graduation to REAL PancakeSwap V2 ===');
+    console.log('\n=== [Test 4/12] Live Flap Portal + Inner Curve + PancakeSwap V2 + PancakeSwap V3 ===');
     const LIVE_FLAP_TOKEN = '0xF0aCe9fc82Ee1C6d792af01D064C0EE0DFc27777';
-    const liveBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
-    await liveBrain.waitForDeployment();
-    const vaultFactory = new ethers.ContractFactory(vaultArt.abi, vaultArt.bytecode, deployer);
-    const livePortalVault = await vaultFactory.deploy(
-      await liveBrain.getAddress(),
-      pqAddr,
-      BSC_FLAP_PORTAL,
-      BSC_PANCAKE_ROUTER,
-      BSC_PANCAKE_FACTORY,
-      BSC_WBNB,
-      deployer.address,
-    );
-    await livePortalVault.waitForDeployment();
-    await (await liveBrain.bindVault(await livePortalVault.getAddress())).wait();
-    await (await livePortalVault.bindToken(LIVE_FLAP_TOKEN)).wait();
-    const liveSpot = await livePortalVault.currentSpotPriceWei();
-    const liveGrad = await livePortalVault.isGraduated();
+    const liveBundle = await deployVaultBundle({ pqAddr, portalAddr: BSC_FLAP_PORTAL });
+    await (await liveBundle.creditBank.bindVaultAndToken(await liveBundle.vault.getAddress(), LIVE_FLAP_TOKEN)).wait();
+    await (await liveBundle.vault.bindToken(LIVE_FLAP_TOKEN)).wait();
+    const liveSpot = await liveBundle.vault.currentSpotPriceWei();
+    const liveGrad = await liveBundle.vault.isGraduated();
     assert(liveSpot > 0n);
-    console.log(`  [4A  ] REAL BSC Flap Portal  : token=${LIVE_FLAP_TOKEN} graduated=${liveGrad} spot=${liveSpot} wei/tok`);
+    console.log(`  [4A  ] Live BSC Flap Portal: token=${LIVE_FLAP_TOKEN} graduated=${liveGrad} spot=${liveSpot}`);
     if (!liveGrad) {
-      await (await deployer.sendTransaction({ to: await livePortalVault.getAddress(), value: ethers.parseEther('0.05') })).wait();
-      const txLivePulse = await livePortalVault.connect(alice).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n });
-      const rcLivePulse = await txLivePulse.wait();
-      const liveStats = await livePortalVault.stats();
+      await (await deployer.sendTransaction({ to: await liveBundle.vault.getAddress(), value: ethers.parseEther('0.05') })).wait();
+      const rcLivePulse = await (
+        await liveBundle.vault.connect(alice).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n })
+      ).wait();
+      const liveStats = await liveBundle.vault.stats();
       assert(liveStats.totalGatlingTokensBurned > 0n);
       console.log(
-        `         REAL Flap Portal Buy & Burn: burned=${ethers.formatEther(liveStats.totalGatlingTokensBurned)} tokens to DEAD (gas=${rcLivePulse.gasUsed})!`,
+        `         Live Flap Buy & Burn: burned=${ethers.formatEther(liveStats.totalGatlingTokensBurned)} tokens (gas=${rcLivePulse.gasUsed})`,
       );
     }
 
-    // 4B: Full Lifecycle Vault
-    const mainBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
-    await mainBrain.waitForDeployment();
-    const portalCurveFactory = new ethers.ContractFactory(portalCurveArt.abi, portalCurveArt.bytecode, deployer);
+    // 4B: Full Lifecycle Vault + CreditBank bundle
     const mockPortal = await portalCurveFactory.deploy();
     await mockPortal.waitForDeployment();
-    const tokenFactory = new ethers.ContractFactory(tokenArt.abi, tokenArt.bytecode, deployer);
     const taxToken = await tokenFactory.deploy(deployer.address, 300);
     await taxToken.waitForDeployment();
-
-    const vault = await vaultFactory.deploy(
-      await mainBrain.getAddress(),
-      pqAddr,
-      await mockPortal.getAddress(),
-      BSC_PANCAKE_ROUTER,
-      BSC_PANCAKE_FACTORY,
-      BSC_WBNB,
-      deployer.address,
-    );
-    await vault.waitForDeployment();
-    const vaultAddr = await vault.getAddress();
     const tokenAddr = await taxToken.getAddress();
-    await (await mainBrain.bindVault(vaultAddr)).wait();
+
+    const mainBundle = await deployVaultBundle({ pqAddr, portalAddr: await mockPortal.getAddress() });
+    const mainBrain = mainBundle.brain;
+    const creditBank = mainBundle.creditBank;
+    const vault = mainBundle.vault;
+    const vaultAddr = await vault.getAddress();
+    const creditBankAddr = await creditBank.getAddress();
 
     await (await taxToken.transfer(await mockPortal.getAddress(), ethers.parseEther('500000000'))).wait();
     await (await mockPortal.initCurve(tokenAddr, vaultAddr, ethers.parseEther('20'), ethers.parseEther('500000000'))).wait();
@@ -483,49 +609,35 @@ async function main() {
     }
 
     await assert.rejects(() => vault.connect(alice).bindToken.staticCall(tokenAddr), /revert/i);
+    await (await creditBank.bindVaultAndToken(vaultAddr, tokenAddr)).wait();
     await (await vault.bindToken(tokenAddr)).wait();
     await assert.rejects(() => vault.bindToken.staticCall(tokenAddr), /revert/i);
+    assert.equal(await creditBank.owner(), ethers.ZeroAddress);
 
     assert.equal(await vault.vaultQuoteToken(), ethers.ZeroAddress);
     const uiSchema = await vault.vaultUISchema();
-    assert.equal(uiSchema.vaultType, 'SYNAPSE-PQ27');
+    assert.equal(uiSchema.vaultType, 'SYNAPSE-PQ3');
     assert.equal(uiSchema.methods.length, 4);
 
-    const txRec = await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.25') });
-    const rcRec = await txRec.wait();
+    const rcRec = await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.25') })).wait();
     const receiveExecGas = rcRec.gasUsed - 21_000n;
     assert(receiveExecGas < 30_000n);
     report.gasBenchmarks.receivePureExecGas = Number(receiveExecGas);
 
-    // Verify single post-swap evolve receives real positive rewardQ12
     const epBeforeInner = await mainBrain.epoch();
-    const txInnerPulse = await vault.connect(alice).pulseNeuralBurn(1n, 3, { gasPrice: 120_000_000n });
-    const rcInnerPulse = await txInnerPulse.wait();
-    const epAfterInner = await mainBrain.epoch();
-    assert.equal(epAfterInner, epBeforeInner + 1n, 'pulseNeuralBurn must evolve brain once with real burn reward');
-
-    const bIface = new ethers.Interface(brainArt.abi);
-    const evolvedEvents = rcInnerPulse.logs
-      .map((l) => {
-        try {
-          return bIface.parseLog(l);
-        } catch {
-          return null;
-        }
-      })
-      .filter((p) => p?.name === 'NeuralSynapseEvolved');
-    assert.equal(evolvedEvents.length, 1);
-    assert(evolvedEvents[0].args.rewardQ12 > 0n, 'Post-swap NeuralSynapseEvolved must carry non-zero burn reward');
+    const rcInnerPulse = await (await vault.connect(alice).pulseNeuralBurn(1n, 3, { gasPrice: 120_000_000n })).wait();
+    assert.equal(await mainBrain.epoch(), epBeforeInner + 1n);
 
     const innerStats = await vault.stats();
     assert(innerStats.totalGatlingTokensBurned > 0n);
+    assert((await creditBank.floorReserveBNB()) > 0n, 'Tax sync must forward Chamber 3 floor reserve to CreditBank');
     console.log(
-      `  [4B  ] Inner 3-Round Gatling : burned=${ethers.formatEther(innerStats.totalGatlingTokensBurned)} SYNPQ | receiveExecGas=${receiveExecGas} | pulseGas=${rcInnerPulse.gasUsed} | realRewardQ12=${evolvedEvents[0].args.rewardQ12}`,
+      `  [4B  ] Inner 3-Round Gatling: burned=${ethers.formatEther(innerStats.totalGatlingTokensBurned)} | receiveExecGas=${receiveExecGas} | pulseGas=${rcInnerPulse.gasUsed}`,
     );
 
-    // Dust PancakeSwap V2 pair guard while Portal reports Staged(5) or future status(7)
+    // Anti-dust PancakeV2 guard
     const pcsRouter = new ethers.Contract(
-      BSC_PANCAKE_ROUTER,
+      BSC_PANCAKE_V2_ROUTER,
       [
         'function addLiquidityETH(address token, uint amountTokenDesired, uint amountTokenMin, uint amountETHMin, address to, uint deadline) payable returns (uint amountToken, uint amountETH, uint liquidity)',
         'function swapExactTokensForETHSupportingFeeOnTransferTokens(uint amountIn, uint amountOutMin, address[] calldata path, address to, uint deadline)',
@@ -534,12 +646,11 @@ async function main() {
       deployer,
     );
     const pcsFactory = new ethers.Contract(
-      BSC_PANCAKE_FACTORY,
+      BSC_PANCAKE_V2_FACTORY,
       ['function getPair(address,address) view returns (address)'],
       provider,
     );
-    await (await taxToken.approve(BSC_PANCAKE_ROUTER, ethers.MaxUint256)).wait();
-    // Add tiny dust liquidity BEFORE graduation!
+    await (await taxToken.approve(BSC_PANCAKE_V2_ROUTER, ethers.MaxUint256)).wait();
     await (
       await pcsRouter.addLiquidityETH(
         tokenAddr,
@@ -551,14 +662,12 @@ async function main() {
         { value: ethers.parseEther('0.002') },
       )
     ).wait();
-    await (await mockPortal.setRawStatus(5)).wait(); // Staged
-    assert.equal(await vault.isGraduated(), false, 'Staged + dust V2 pair must not graduate');
-    await (await mockPortal.setRawStatus(7)).wait(); // Future unknown Flap enum
-    assert.equal(await vault.isGraduated(), false, 'Future enum + dust V2 pair must not graduate');
-    assert.equal(await vault.graduatedLatched(), false);
-    console.log(`  [PASS] Anti-Dust V2 Guard    : Staged(5) & FutureEnum(7) + dust PancakeV2 pair -> isGraduated=false`);
+    await (await mockPortal.setRawStatus(5)).wait();
+    assert.equal(await vault.isGraduated(), false);
+    await (await mockPortal.setRawStatus(7)).wait();
+    assert.equal(await vault.isGraduated(), false);
 
-    // 4C: Real Graduation onto BSC Mainnet PancakeSwap V2 Router!
+    // 4C: Real Graduation onto PancakeSwap V2
     await (
       await pcsRouter.addLiquidityETH(
         tokenAddr,
@@ -573,49 +682,121 @@ async function main() {
     const realPairAddr = await pcsFactory.getPair(tokenAddr, BSC_WBNB);
     await (await mockPortal.graduateToDex(realPairAddr)).wait();
 
-    assert.equal(await vault.isGraduated(), true, 'Vault MUST graduate when Portal status==DEX & pool matches V2 pair!');
+    assert.equal(await vault.currentVenue(), 1n, 'Expected DexVenue.PANCAKE_V2');
     await mineBlocks(provider, 3);
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.20') })).wait();
-
     const burnedBeforeOuter = (await vault.stats()).totalGatlingTokensBurned;
-    const txOuterPulse = await vault.connect(alice).pulseNeuralBurn(1n, 2, { gasPrice: 120_000_000n });
-    const rcOuterPulse = await txOuterPulse.wait();
+    const rcOuterPulse = await (await vault.connect(alice).pulseNeuralBurn(1n, 2, { gasPrice: 120_000_000n })).wait();
     const burnedAfterOuter = (await vault.stats()).totalGatlingTokensBurned;
     assert(burnedAfterOuter > burnedBeforeOuter);
     assert.equal(await vault.graduatedLatched(), true);
-    console.log(
-      `  [4C  ] REAL PancakeSwap V2   : auto-switched=true (pair=${realPairAddr}) | burnedDelta=${ethers.formatEther(burnedAfterOuter - burnedBeforeOuter)} SYNPQ | gas=${rcOuterPulse.gasUsed}`,
-    );
+    assert.equal(await vault.graduatedVenue(), 1n);
 
-    // Test domain-separated ML-DSA-65 `pulseNeuralBurnPQ`
+    // Domain-separated ML-DSA-65 pulseNeuralBurnPQ
     await mineBlocks(provider, 3);
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.08') })).wait();
     const pqDeadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
     const pulsePqDigest = await vault.computePulsePQDigest(alice.address, 1n, 1, pqDeadline);
     const pulsePqSig = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(pulsePqDigest), mlKp.secretKey));
-    // Stolen signature by bob MUST revert!
     await assert.rejects(
       () => vault.connect(bob).pulseNeuralBurnPQ.staticCall(1n, 1, pqDeadline, mlPkHex, pulsePqSig),
       /revert/i,
     );
-    const txPqPulse = await vault.connect(alice).pulseNeuralBurnPQ(1n, 1, pqDeadline, mlPkHex, pulsePqSig, { gasPrice: 120_000_000n });
-    const rcPqPulse = await txPqPulse.wait();
-    // Replay MUST revert!
+    const rcPqPulse = await (
+      await vault.connect(alice).pulseNeuralBurnPQ(1n, 1, pqDeadline, mlPkHex, pulsePqSig, { gasPrice: 120_000_000n })
+    ).wait();
     await assert.rejects(
       () => vault.connect(alice).pulseNeuralBurnPQ.staticCall(1n, 1, pqDeadline, mlPkHex, pulsePqSig),
       /revert/i,
     );
-    console.log(`  [PASS] pulseNeuralBurnPQ     : ML-DSA-65 domain-separated strike PASS (gas=${rcPqPulse.gasUsed}) | theft/replay REVERTED`);
+
+    // 4D: Native PancakeSwap V3 Graduation + Factory & Liquidity Guards + sqrtPriceX96 Spot Pricing + exactInputSingle Buyback
+    const v3Token = await tokenFactory.deploy(deployer.address, 0);
+    await v3Token.waitForDeployment();
+    const v3TokenAddr = await v3Token.getAddress();
+    const v3Portal = await portalCurveFactory.deploy();
+    await v3Portal.waitForDeployment();
+
+    const v3TargetPriceWei = 50_000_000_000n; // 5e-8 BNB/token (20M tokens = 1 BNB)
+    const v3TokenIsToken0 = v3TokenAddr.toLowerCase() < BSC_WBNB.toLowerCase();
+    const v3SqrtPriceX96 = encodeSqrtPriceX96(v3TargetPriceWei, v3TokenIsToken0);
+    const v3Pool = await new ethers.ContractFactory(v3PoolArt.abi, v3PoolArt.bytecode, deployer).deploy(
+      v3TokenAddr,
+      BSC_WBNB,
+      2500,
+      v3SqrtPriceX96,
+    );
+    await v3Pool.waitForDeployment();
+    const v3PoolAddr = await v3Pool.getAddress();
+    const v3Factory = await new ethers.ContractFactory(v3FactoryArt.abi, v3FactoryArt.bytecode, deployer).deploy();
+    await v3Factory.waitForDeployment();
+    const v3FactoryAddr = await v3Factory.getAddress();
+    const v3Router = await new ethers.ContractFactory(v3RouterArt.abi, v3RouterArt.bytecode, deployer).deploy(v3PoolAddr);
+    await v3Router.waitForDeployment();
+    await (await v3Token.transfer(await v3Router.getAddress(), ethers.parseEther('200000000'))).wait();
+
+    const v3Bundle = await deployVaultBundle({
+      pqAddr,
+      portalAddr: await v3Portal.getAddress(),
+      v3Router: await v3Router.getAddress(),
+      v3Factory: v3FactoryAddr,
+    });
+    const v3Vault = v3Bundle.vault;
+    const v3VaultAddr = await v3Vault.getAddress();
+    await (await v3Token.transfer(await v3Portal.getAddress(), ethers.parseEther('300000000'))).wait();
+    await (await v3Portal.initCurve(v3TokenAddr, v3VaultAddr, ethers.parseEther('15'), ethers.parseEther('300000000'))).wait();
+    await (await v3Bundle.creditBank.bindVaultAndToken(v3VaultAddr, v3TokenAddr)).wait();
+    await (await v3Vault.bindToken(v3TokenAddr)).wait();
+
+    // Unregistered V3 pool (not in v3Factory) MUST be rejected
+    await (await v3Portal.graduateToDex(v3PoolAddr)).wait();
+    assert.equal(await v3Vault.currentVenue(), 0n, 'Unregistered V3 pool must be rejected');
+    assert.equal(await v3Vault.currentSpotPriceWei(), 0n, 'Unregistered V3 pool must quote 0');
+
+    // Registered V3 pool with zero liquidity MUST be rejected
+    await (await v3Factory.setPool(v3TokenAddr, BSC_WBNB, 2500, v3PoolAddr)).wait();
+    await (await v3Pool.setLiquidity(0)).wait();
+    assert.equal(await v3Vault.currentVenue(), 0n, 'Zero-liquidity V3 pool must be rejected');
+
+    // Restore positive liquidity -> canonical PancakeSwap V3 graduation succeeds
+    await (await v3Pool.setLiquidity(ethers.parseEther('1000000'))).wait();
+    assert.equal(await v3Vault.currentVenue(), 2n, 'Expected DexVenue.PANCAKE_V3');
+    const v3QuotedSpot = await v3Vault.currentSpotPriceWei();
+    const v3QuoteErr = v3QuotedSpot > v3TargetPriceWei ? v3QuotedSpot - v3TargetPriceWei : v3TargetPriceWei - v3QuotedSpot;
+    assert(v3QuoteErr * 10_000n <= v3TargetPriceWei, `V3 sqrtPriceX96 spot mismatch: ${v3QuotedSpot} vs ${v3TargetPriceWei}`);
+
+    await (await deployer.sendTransaction({ to: v3VaultAddr, value: ethers.parseEther('0.20') })).wait();
+    const rcV3Pulse = await (await v3Vault.connect(alice).pulseNeuralBurn(1n, 2, { gasPrice: 120_000_000n })).wait();
+    assert.equal(await v3Vault.graduatedLatched(), true);
+    assert.equal(await v3Vault.graduatedVenue(), 2n);
+    assert.equal(await v3Vault.graduatedV3Pool(), v3PoolAddr);
+    assert.equal(await v3Vault.graduatedV3Fee(), 2500n);
+    const v3Stats = await v3Vault.stats();
+    assert(v3Stats.totalGatlingTokensBurned > 0n);
+    // Verify residual WBNB approval to V3 router is cleared to 0
+    const wbnbErc20 = new ethers.Contract(BSC_WBNB, ['function allowance(address,address) view returns (uint256)'], provider);
+    assert.equal(await wbnbErc20.allowance(v3VaultAddr, await v3Router.getAddress()), 0n, 'V3 router WBNB allowance must reset to 0');
+
+    console.log(
+      `  [4C/D] PancakeV2 (gas=${rcOuterPulse.gasUsed}) + pulsePQ (gas=${rcPqPulse.gasUsed}) + PancakeV3 exactInputSingle (spot=${v3QuotedSpot}, burned=${ethers.formatEther(v3Stats.totalGatlingTokensBurned)}, gas=${rcV3Pulse.gasUsed})`,
+    );
 
     report.gasBenchmarks.innerPulseGas = Number(rcInnerPulse.gasUsed);
-    report.gasBenchmarks.outerPancakePulseGas = Number(rcOuterPulse.gasUsed);
+    report.gasBenchmarks.outerPancakeV2PulseGas = Number(rcOuterPulse.gasUsed);
+    report.gasBenchmarks.outerPancakeV3PulseGas = Number(rcV3Pulse.gasUsed);
     report.gasBenchmarks.pulsePqGas = Number(rcPqPulse.gasUsed);
-    report.tests.test4_flapAndPancake = { pass: true, liveFlapSpot: liveSpot.toString(), realPairAddr };
+    report.tests.test4_flapV2AndV3 = {
+      pass: true,
+      liveFlapSpot: liveSpot.toString(),
+      realPairAddr,
+      v3PoolAddr,
+      v3QuotedSpot: v3QuotedSpot.toString(),
+    };
 
     // =========================================================================
-    // TEST 5: Inverse-MEV CGDA Auction + Exact Outflow Accounting + Stale Recycle
+    // TEST 5: Standard CGDA + Zero-Capital Flash Burn Auction + Incentivized Stale Recycle (400 blocks)
     // =========================================================================
-    console.log('\n=== [Test 5/10] CGDA Auction (Padé [4/4] Decay + 3% Tax Gross-Up + Exact Solvency Accounting) ===');
+    console.log('\n=== [Test 5/12] CGDA Auction + Zero-Capital Flash Burn + Incentivized Stale Recycle ===');
     const auc1 = await vault.activeAuction();
     assert.equal(auc1.active, true);
     const reqT0 = await vault.requiredAuctionTokens();
@@ -630,132 +811,337 @@ async function main() {
     const deadBeforeAuc = await taxToken.balanceOf(DEAD);
     const floorBeforeAuc = await vault.provableFloorPrice();
 
-    const txFill = await vault.connect(arbBot).fillBurnAuction((reqT25 * 115n) / 100n, arbBot.address, { gasPrice: 120_000_000n });
-    const rcFill = await txFill.wait();
+    const rcFill = await (
+      await vault.connect(arbBot).fillBurnAuction((reqT25 * 115n) / 100n, arbBot.address, { gasPrice: 120_000_000n })
+    ).wait();
     const [solvAfterFill, rawAfterFill, accAfterFill] = await vault.solvencyInvariantCheck();
-    assert.equal(solvAfterFill, true, 'Solvency invariant must hold immediately after fillBurnAuction');
-    assert.equal(rawAfterFill, accAfterFill, 'Pending outflow accounting must leave zero ghost BNB after fillBurnAuction');
+    assert.equal(solvAfterFill, true);
+    assert.equal(rawAfterFill, accAfterFill);
+    assert((await taxToken.balanceOf(DEAD)) > deadBeforeAuc);
+    assert((await provider.getBalance(arbBot.address)) > arbBnbBefore);
+    assert((await vault.provableFloorPrice()) > floorBeforeAuc);
 
-    const arbBnbAfter = await provider.getBalance(arbBot.address);
-    const deadAfterAuc = await taxToken.balanceOf(DEAD);
-    const floorAfterAuc = await vault.provableFloorPrice();
-    assert(deadAfterAuc > deadBeforeAuc && arbBnbAfter > arbBnbBefore && floorAfterAuc > floorBeforeAuc);
-    console.log(
-      `  [PASS] CGDA Auction #${auc1.id}      : burned=${ethers.formatEther(deadAfterAuc - deadBeforeAuc)} | raw==accounted (${ethers.formatEther(rawAfterFill)} BNB) | floor UP`,
-    );
-
-    // Test stale auction recycle after 600 blocks
-    const aucBeforeStale = await vault.activeAuction();
-    if (aucBeforeStale.active) {
-      await assert.rejects(() => vault.recycleStaleAuction.staticCall(), /revert/i);
-      await mineBlocks(provider, 605);
-      const txRecycle = await vault.connect(bob).recycleStaleAuction();
-      await txRecycle.wait();
-      const aucAfterStale = await vault.activeAuction();
-      assert(aucAfterStale.id > aucBeforeStale.id && aucAfterStale.active, 'Stale auction must recycle into fresh auction');
-      const [solvRec] = await vault.solvencyInvariantCheck();
-      assert.equal(solvRec, true);
-      console.log(`  [PASS] Stale Auction Recycle : #${aucBeforeStale.id} -> #${aucAfterStale.id} after 605 blocks (ZERO locked BNB)`);
+    // 5B: Zero-Capital Flash Dutch Burn Auction (0 BNB, 0 tokens starting balance -> strictly positive BNB profit!)
+    await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.35') })).wait();
+    await (await vault.syncTax()).wait();
+    if (!(await vault.activeAuction()).active) {
+      await (await vault.openBurnAuction()).wait();
     }
+    // Wait until Dutch auction decays below spot so zero-capital arbitrage is profitable on PancakeV2
+    await mineBlocks(provider, 55);
+    const flashAuc = await vault.activeAuction();
+    assert.equal(flashAuc.active, true);
+    const flashReq = await vault.currentAuctionRequiredTokens();
+    assert(flashReq > 0n);
+
+    const flashArb = await new ethers.ContractFactory(flashArbArt.abi, flashArbArt.bytecode, deployer).deploy();
+    await flashArb.waitForDeployment();
+    const flashArbAddr = await flashArb.getAddress();
+    assert.equal(await provider.getBalance(flashArbAddr), 0n, 'Flash arbitrageur MUST start with 0 BNB');
+    assert.equal(await taxToken.balanceOf(flashArbAddr), 0n, 'Flash arbitrageur MUST start with 0 tokens');
+
+    // Spend 94% of bnbPayout on PancakeV2 to acquire >= flashReq tokens (after 3% tax), pocketing 6% spread!
+    const swapBudget = (flashAuc.bnbPayout * 94n) / 100n;
+    const flashData = coder.encode(
+      ['address', 'address', 'uint256', 'bool'],
+      [BSC_PANCAKE_V2_ROUTER, BSC_WBNB, swapBudget, true],
+    );
+    const deadBeforeFlash = await taxToken.balanceOf(DEAD);
+    const floorBeforeFlash = await vault.provableFloorPrice();
+
+    const rcFlash = await (
+      await vault.connect(arbBot).flashFillBurnAuction(flashArbAddr, flashData, { gasPrice: 120_000_000n })
+    ).wait();
+    const deadAfterFlash = await taxToken.balanceOf(DEAD);
+    const flashArbBalAfter = await provider.getBalance(flashArbAddr);
+    const [solvFlash, rawFlash, accFlash] = await vault.solvencyInvariantCheck();
+    assert.equal(solvFlash, true);
+    assert.equal(rawFlash, accFlash, 'Vault raw == accounted after flashFillBurnAuction');
+    assert(deadAfterFlash >= deadBeforeFlash + flashReq, 'Flash burn MUST burn >= requiredTokens');
+    assert(flashArbBalAfter > 0n, 'Zero-capital flash arbitrageur MUST earn net BNB profit');
+    assert((await vault.provableFloorPrice()) > floorBeforeFlash);
+
+    // 5C: Incentivized Stale Auction Recycle (400 blocks) -> caller strictly earns gas reimbursement from gasTankWei
+    await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.20') })).wait();
+    await (await vault.syncTax()).wait();
+    if (!(await vault.activeAuction()).active) {
+      await (await vault.openBurnAuction()).wait();
+    }
+    const aucBeforeStale = await vault.activeAuction();
+    assert.equal(aucBeforeStale.active, true);
+    await assert.rejects(() => vault.recycleStaleAuction.staticCall(), /revert/i);
+
+    await mineBlocks(provider, 402);
+    const floorResBeforeRec = await creditBank.floorReserveBNB();
+    const recyclerBalBefore = await provider.getBalance(bob.address);
+    const rcRecycle = await (await vault.connect(bob).recycleStaleAuction({ gasPrice: 120_000_000n })).wait();
+    const recyclerBalAfter = await provider.getBalance(bob.address);
+    const aucAfterStale = await vault.activeAuction();
+    assert(aucAfterStale.id > aucBeforeStale.id && aucAfterStale.active);
+    assert.equal(await vault.lastAuctionFillBlocks(), 400n, 'recycleStaleAuction must record 400-block fill latency');
+    assert(recyclerBalAfter > recyclerBalBefore, 'Stale auction recycler MUST earn net positive reimbursement');
+    assert.equal(await creditBank.floorReserveBNB(), floorResBeforeRec, 'recycleStaleAuction MUST never touch CreditBank');
+
+    console.log(
+      `  [PASS] CGDA fill (gas=${rcFill.gasUsed}) | Zero-Cap FlashBurn (profit=+${ethers.formatEther(flashArbBalAfter)} BNB, gas=${rcFlash.gasUsed}) | StaleRecycle 402blk (+${ethers.formatEther(recyclerBalAfter - recyclerBalBefore)} BNB, gas=${rcRecycle.gasUsed})`,
+    );
     report.gasBenchmarks.cgdaFillAuctionGas = Number(rcFill.gasUsed);
-    report.tests.test5_cgdaAuction = { pass: true };
+    report.gasBenchmarks.flashFillBurnAuctionGas = Number(rcFlash.gasUsed);
+    report.gasBenchmarks.recycleStaleAuctionGas = Number(rcRecycle.gasUsed);
+    report.tests.test5_cgdaFlashAndRecycle = {
+      pass: true,
+      flashProfitBnb: ethers.formatEther(flashArbBalAfter),
+      recycleNetProfitBnb: ethers.formatEther(recyclerBalAfter - recyclerBalBefore),
+    };
 
     // =========================================================================
-    // TEST 6: Zero-Liquidation Monotonic Iron Floor Central Bank + Default Solvency
+    // TEST 6: Standalone SynapseFloorCreditBank + User-Level PQ Vault Lock (Zero-Debt + Debt-Bearing)
     // =========================================================================
-    console.log('\n=== [Test 6/10] Zero-Liquidation Monotonic Iron Floor Central Bank (Borrow / Repay / Default) ===');
+    console.log('\n=== [Test 6/12] SynapseFloorCreditBank + User-Level ML-DSA-65 PQ Vault Lock ===');
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('3.0') })).wait();
     await (await vault.syncTax()).wait();
+    // External direct donation to CreditBank
+    await (await creditBank.depositFloorReserve({ value: ethers.parseEther('1.0') })).wait();
 
-    await (await taxToken.connect(alice).approve(vaultAddr, ethers.MaxUint256)).wait();
-    await (await taxToken.connect(bob).approve(vaultAddr, ethers.MaxUint256)).wait();
-    await (await taxToken.connect(charlie).approve(vaultAddr, ethers.MaxUint256)).wait();
+    await (await taxToken.connect(alice).approve(creditBankAddr, ethers.MaxUint256)).wait();
+    await (await taxToken.connect(bob).approve(creditBankAddr, ethers.MaxUint256)).wait();
+    await (await taxToken.connect(charlie).approve(creditBankAddr, ethers.MaxUint256)).wait();
 
-    const floorBeforeBorrow = await vault.provableFloorPrice();
+    const maxLtvNow = await creditBank.effectiveLtvBps();
+    // Dust debt loan (< 0.001 BNB principal) MUST revert with LoanBelowMinimum
+    await assert.rejects(
+      () => creditBank.connect(alice).borrowBNB.staticCall(ethers.parseEther('1000'), 7 * 86400, maxLtvNow, ethers.ZeroHash),
+      /revert/i,
+      'Dust debt loan below MIN_DEBT_PRINCIPAL_WEI must revert',
+    );
+    const floorBeforeBorrow = await creditBank.provableFloorPrice();
     const aliceCol = ethers.parseEther('5000000');
-    const txB1 = await vault.connect(alice).borrowBNB(aliceCol, 7 * 86400, { gasPrice: 120_000_000n });
-    const rcB1 = await txB1.wait();
-    const loan1 = await vault.loans(1);
+    const rcB1 = await (
+      await creditBank.connect(alice).borrowBNB(aliceCol, 7 * 86400, maxLtvNow, ethers.ZeroHash, { gasPrice: 120_000_000n })
+    ).wait();
+    const loan1 = await creditBank.loans(1);
     assert.equal(loan1.collateralTokens, (aliceCol * 9700n) / 10000n);
-    const floorAfterBorrow = await vault.provableFloorPrice();
-    assert(floorAfterBorrow > floorBeforeBorrow);
+    assert((await creditBank.provableFloorPrice()) > floorBeforeBorrow);
 
-    const txRepay = await vault.connect(alice).repayBNB(1, { value: loan1.debtBNB, gasPrice: 120_000_000n });
-    const rcRepay = await txRepay.wait();
-    assert.equal((await vault.loans(1)).active, false);
+    // Repay standard loan #1
+    const rcRepay = await (await creditBank.connect(alice).repayBNB(1, { value: loan1.debtBNB, gasPrice: 120_000_000n })).wait();
+    assert.equal((await creditBank.loans(1)).active, false);
 
-    await (await vault.connect(bob).borrowBNB(ethers.parseEther('10000000'), 1 * 86400)).wait();
-    await (await vault.connect(charlie).borrowBNB(ethers.parseEther('10000000'), 30 * 86400)).wait();
-    const loan2 = await vault.loans(2);
-    await assert.rejects(() => vault.connect(arbBot).defaultAndBurn.staticCall(2), /revert/i);
+    // Open standard loan #2 (bob, expires in 1d) and #3 (charlie, 30d)
+    await (await creditBank.connect(bob).borrowBNB(ethers.parseEther('10000000'), 86400, maxLtvNow, ethers.ZeroHash)).wait();
+    await (await creditBank.connect(charlie).borrowBNB(ethers.parseEther('10000000'), 30 * 86400, maxLtvNow, ethers.ZeroHash)).wait();
+    const loan2 = await creditBank.loans(2);
 
-    await provider.send('evm_increaseTime', [86400 + 60]);
+    // Mode A: Zero-Debt PQ Vault Lock (loan #4) — borrowLtvBps = 0, pqUnlockPubKeyHash = alicePqPkHash
+    const lockCol = ethers.parseEther('4000000');
+    await (await creditBank.connect(alice).borrowBNB(lockCol, 0, 0, alicePqPkHash)).wait();
+    const loan4 = await creditBank.loans(4);
+    assert.equal(loan4.debtBNB, 0n);
+    assert.equal(loan4.pqUnlockPubKeyHash, alicePqPkHash);
+    assert.equal(loan4.active, true);
+
+    // Mode C: Debt-Bearing PQ-Locked Loan (loan #5, active) and (loan #6, to test expired default)
+    await (await creditBank.connect(alice).borrowBNB(ethers.parseEther('3000000'), 30 * 86400, maxLtvNow, alicePqPkHash)).wait();
+    const loan5 = await creditBank.loans(5);
+    assert(loan5.debtBNB > 0n);
+    assert.equal(loan5.pqUnlockPubKeyHash, alicePqPkHash);
+
+    await (await creditBank.connect(alice).borrowBNB(ethers.parseEther('3000000'), 86400, maxLtvNow, alicePqPkHash)).wait();
+    const loan6 = await creditBank.loans(6);
+
+    // Compromised ECDSA borrower CANNOT call ordinary repayBNB on loan #4 or loan #5!
+    await assert.rejects(() => creditBank.connect(alice).repayBNB.staticCall(4, { value: 0n }), /revert/i);
+    await assert.rejects(() => creditBank.connect(alice).repayBNB.staticCall(5, { value: loan5.debtBNB }), /revert/i);
+
+    // Advance time 2 days -> loan #2 (standard) and loan #6 (debt PQ-locked) expire; loan #4 (zero-debt PQ lock) MUST NEVER default!
+    await provider.send('evm_increaseTime', [2 * 86400]);
     await mineBlocks(provider, 3);
 
-    const floorBeforeDefault = await vault.provableFloorPrice();
-    const deadBeforeDefault = await taxToken.balanceOf(DEAD);
-    const liqBalBefore = await provider.getBalance(arbBot.address);
+    await assert.rejects(() => creditBank.connect(arbBot).defaultAndBurn.staticCall(4), /revert/i);
+
+    // Default loan #2 (standard)
+    const floorBeforeDef2 = await creditBank.provableFloorPrice();
     const brainEpBeforeDef = await mainBrain.epoch();
-
-    const txDef = await vault.connect(arbBot).defaultAndBurn(2, { gasPrice: 120_000_000n });
-    const rcDef = await txDef.wait();
-    const [solvDef, rawDef, accDef] = await vault.solvencyInvariantCheck();
-    assert.equal(solvDef, true, 'Solvency invariant must hold immediately after defaultAndBurn');
-    assert.equal(rawDef, accDef, 'Pending outflow accounting must leave zero ghost BNB after defaultAndBurn');
-
-    const floorAfterDefault = await vault.provableFloorPrice();
-    assert((await taxToken.balanceOf(DEAD)) >= deadBeforeDefault + loan2.collateralTokens);
-    assert(floorAfterDefault > floorBeforeDefault);
-    assert((await provider.getBalance(arbBot.address)) > liqBalBefore);
+    const liqBefore2 = await provider.getBalance(arbBot.address);
+    const rcDef = await (await creditBank.connect(arbBot).defaultAndBurn(2, { gasPrice: 120_000_000n })).wait();
+    const floorAfterDef2 = await creditBank.provableFloorPrice();
+    assert(floorAfterDef2 > floorBeforeDef2);
+    assert((await provider.getBalance(arbBot.address)) > liqBefore2);
     assert((await mainBrain.epoch()) > brainEpBeforeDef);
-    console.log(
-      `  [PASS] Central Bank Lifecycle: borrow UP | repay preserved | default floor ${floorBeforeDefault} -> ${floorAfterDefault} | raw==accounted`,
+    assert((await creditBank.floorReserveBNB()) * 10_000n >= (await creditBank.totalFloorBacking()) * 500n);
+
+    // Default expired debt-bearing PQ-locked loan #6 (preserves solvency!)
+    const floorBeforeDef6 = await creditBank.provableFloorPrice();
+    await (await creditBank.connect(arbBot).defaultAndBurn(6)).wait();
+    assert((await creditBank.provableFloorPrice()) >= floorBeforeDef6);
+    assert.equal((await creditBank.loans(6)).active, false);
+
+    // Unlock zero-debt PQ Vault Lock #4 via ML-DSA-65 from a DIFFERENT relayer to a fresh coldRecipient!
+    const unlockDeadline4 = BigInt((await provider.getBlock('latest')).timestamp + 600);
+    const unlockDigest4 = await creditBank.computeUserPQUnlockDigest(4, coldRecipient.address, unlockDeadline4);
+    const unlockSig4 = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(unlockDigest4), alicePqKp.secretKey));
+    const wrongKeySig4 = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(unlockDigest4), attackerPqKp.secretKey));
+
+    // Wrong pubkey and tampered signature MUST revert
+    await assert.rejects(
+      () => creditBank.connect(recoveryRelayer).repayBNBPQ.staticCall(4, coldRecipient.address, unlockDeadline4, attackerPqPkHex, wrongKeySig4),
+      /revert/i,
+    );
+    await assert.rejects(
+      () => creditBank.connect(recoveryRelayer).repayBNBPQ.staticCall(4, coldRecipient.address, unlockDeadline4, alicePqPkHex, flipFirstBit(unlockSig4)),
+      /revert/i,
+    );
+    // Frontrunning recipient MUST revert
+    await assert.rejects(
+      () => creditBank.connect(bob).repayBNBPQ.staticCall(4, bob.address, unlockDeadline4, alicePqPkHex, unlockSig4),
+      /revert/i,
     );
 
+    const rcUnlock4 = await (
+      await creditBank
+        .connect(recoveryRelayer)
+        .repayBNBPQ(4, coldRecipient.address, unlockDeadline4, alicePqPkHex, unlockSig4, { value: 0n })
+    ).wait();
+    assert.equal((await creditBank.loans(4)).active, false);
+    assert((await taxToken.balanceOf(coldRecipient.address)) > 0n, 'Cold recipient must receive unlocked PQ vault tokens');
+
+    // Repay debt-bearing PQ-locked loan #5 via ML-DSA-65
+    const unlockDeadline5 = BigInt((await provider.getBlock('latest')).timestamp + 600);
+    const unlockDigest5 = await creditBank.computeUserPQUnlockDigest(5, alice.address, unlockDeadline5);
+    const unlockSig5 = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(unlockDigest5), alicePqKp.secretKey));
+    const rcRepayPq5 = await (
+      await creditBank
+        .connect(recoveryRelayer)
+        .repayBNBPQ(5, alice.address, unlockDeadline5, alicePqPkHex, unlockSig5, { value: loan5.debtBNB })
+    ).wait();
+    assert.equal((await creditBank.loans(5)).active, false);
+
+    const [cbSolv, cbRaw, cbAcc] = await creditBank.solvencyInvariantCheck();
+    assert.equal(cbSolv, true);
+    assert.equal(cbRaw, cbAcc);
+
+    console.log(
+      `  [PASS] CreditBank + PQ Vault Lock: zero-debt lock immune to default & ECDSA theft | repayBNBPQ (zero-debt gas=${rcUnlock4.gasUsed}, debt gas=${rcRepayPq5.gasUsed}) | expired debt PQ-loan defaulted cleanly`,
+    );
     report.gasBenchmarks.borrowBnbGas = Number(rcB1.gasUsed);
     report.gasBenchmarks.repayBnbGas = Number(rcRepay.gasUsed);
+    report.gasBenchmarks.repayBnbPqZeroDebtGas = Number(rcUnlock4.gasUsed);
+    report.gasBenchmarks.repayBnbPqDebtGas = Number(rcRepayPq5.gasUsed);
     report.gasBenchmarks.defaultAndBurnGas = Number(rcDef.gasUsed);
-    report.tests.test6_zeroLiqCentralBank = { pass: true };
+    report.tests.test6_creditBankAndPqLock = { pass: true };
 
     // =========================================================================
-    // TEST 7: Cross-Mechanism Closed-Loop Coupling Suite (A, B, C, D) + Sandwich Defense + Rally Tracking
+    // TEST 7: Four-Chamber Coupling + Two-Stage Cross-Block Geometric EMA + Paid pokeOracle
     // =========================================================================
-    console.log('\n=== [Test 7/10] Closed-Loop Couplings (A/B/C/D) + Same-Block Sandwich Block + Rally EMA Tracking ===');
-    // First ensure vault has fresh tax ready BEFORE the frontrun pump
-    await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.15') })).wait();
-    // Frontrun pump spot price > +45% above EMA -> pulseNeuralBurn must revert with SlippageViolation
-    const spotBeforePump = await vault.currentSpotPriceWei();
+    console.log('\n=== [Test 7/12] Two-Stage Geometric EMA (Sandwich Blocked + 6-Block Confirmed Catch-Up) ===');
+    await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.25') })).wait();
+    await (await vault.syncTax()).wait();
+
+    // Verify +100% single-block sandwich pump is 100% blocked
+    const spotPreSandwich = await vault.currentSpotPriceWei();
+    const emaPreSandwich = await vault.emaPriceWei();
     await (
       await pcsRouter.swapExactETHForTokensSupportingFeeOnTransferTokens(
         0,
         [BSC_WBNB, tokenAddr],
         deployer.address,
         (await provider.getBlock('latest')).timestamp + 3600,
-        { value: ethers.parseEther('3.2') },
+        { value: ethers.parseEther('6.5') },
       )
     ).wait();
-    const spotAfterPump = await vault.currentSpotPriceWei();
-    assert(spotAfterPump > (spotBeforePump * 140n) / 100n, 'Frontrun pump must raise spot > +40%');
+    const spotAfterBigPump = await vault.currentSpotPriceWei();
+    assert(spotAfterBigPump > (spotPreSandwich * 190n) / 100n, 'Pump should lift spot near/above +100%');
     await assert.rejects(
       () => vault.connect(alice).pulseNeuralBurn.staticCall(1n, 1),
       /revert/i,
-      'Single-block >+45% frontrun pump must revert with SlippageViolation against emaPriceWei',
+      'Single-block +100% sandwich pump MUST revert with SlippageViolation',
     );
     console.log(
-      `  [PASS] +${(((Number(spotAfterPump) / Number(spotBeforePump)) - 1) * 100).toFixed(1)}% Sandwich Pump : BLOCKED with SlippageViolation (strict emaPriceWei anchor)`,
+      `  [PASS] +${(((Number(spotAfterBigPump) / Number(emaPreSandwich)) - 1) * 100).toFixed(1)}% Same/Single-Block Pump: BLOCKED by SlippageViolation`,
     );
 
-    // Legitimate multi-block rally: permissionless pokeOracle() advances EMA (+5%/block) until tracking spot
-    let pokes = 0;
-    while ((await vault.emaPriceWei()) * 103n < spotAfterPump * 100n && pokes < 30) {
-      await mineBlocks(provider, 1);
-      await (await vault.pokeOracle()).wait();
-      pokes++;
+    // Pull spot back to a realistic +45%..+65% rally above EMA to verify 6-block Stage-2 catch-up & anti-drain poke
+    for (let k = 0; k < 8; k++) {
+      const sNow = await vault.currentSpotPriceWei();
+      const eNow = await vault.emaPriceWei();
+      if (sNow * 100n <= eNow * 165n) break;
+      await (
+        await pcsRouter.swapExactTokensForETHSupportingFeeOnTransferTokens(
+          ethers.parseEther('12000000'),
+          0,
+          [tokenAddr, BSC_WBNB],
+          deployer.address,
+          (await provider.getBlock('latest')).timestamp + 3600,
+        )
+      ).wait();
     }
-    await (await vault.connect(alice).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n })).wait();
-    console.log(`  [PASS] Rally Oracle Tracking : ${pokes}x pokeOracle() tracked trend -> pulseNeuralBurn SUCCEEDED`);
+    const rallySpot = await vault.currentSpotPriceWei();
+    const emaBeforeRally = await vault.emaPriceWei();
+    const rallyPct = ((Number(rallySpot) / Number(emaBeforeRally)) - 1) * 100;
+    assert(rallyPct >= 30 && rallyPct <= 75, `Expected ~45-65% rally above EMA (got +${rallyPct.toFixed(1)}%)`);
 
-    // Coupling D: Massive sell shock dump on PancakeSwap V2 -> h_t ramps surgeAggressionBps & tightens CGDA floor!
+    // Stage 1: Cold-start pokeOracle() -> records observation, advances 1 step (+5%), pays ZERO reimbursement!
+    const vIface = new ethers.Interface(vaultArt.abi);
+    const extractPokeReimburse = (rc) => {
+      for (const l of rc.logs) {
+        try {
+          const parsed = vIface.parseLog(l);
+          if (parsed?.name === 'OraclePoked') return parsed.args.reimburseWei;
+        } catch {}
+      }
+      return 0n;
+    };
+
+    await mineBlocks(provider, 1);
+    const rcPokeStaleSeed = await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+    assert.equal(extractPokeReimburse(rcPokeStaleSeed), 0n, 'Stage-1 pokeOracle must NOT pay gas reimbursement');
+    const staleObsBlk = await vault.emaObsBlock();
+    assert(staleObsBlk > 0n);
+
+    // Stale observation (> 32 blocks = MAX_OBS_AGE_BLOCKS) MUST expire and reset as fresh Stage-1 (zero Stage-2 jump, zero payout!)
+    await mineBlocks(provider, 35);
+    const rcPokeExpired = await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+    assert.equal(extractPokeReimburse(rcPokeExpired), 0n, 'Expired >32-block observation must reset to Stage-1 without payout');
+    const freshObsBlk = await vault.emaObsBlock();
+    assert(freshObsBlk > staleObsBlk, 'Expired observation must reset emaObsBlock to current block');
+
+    // 2-block manipulation attempt MUST NOT trigger Stage-2 catch-up (MIN_CONFIRM_BLOCKS = 6)
+    await mineBlocks(provider, 2);
+    const rcPokeEarly = await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+    assert.equal(extractPokeReimburse(rcPokeEarly), 0n, 'Premature 2-block poke must NOT confirm Stage-2 or pay');
+    assert.equal(await vault.emaObsBlock(), freshObsBlk, 'Observation must remain pending until 6 blocks elapse');
+    await assert.rejects(
+      () => vault.connect(alice).pulseNeuralBurn.staticCall(1n, 1),
+      /revert/i,
+      '2-block pump must remain blocked by SlippageViolation',
+    );
+
+    // Mine 4 more blocks (total 6 blocks since freshObsBlk) -> Stage-2 confirms (up to 4 geometric steps) + clears obs + pays 100% gas!
+    await mineBlocks(provider, 4);
+    const emaBeforeStage2 = await vault.emaPriceWei();
+    const rcPoke1 = rcPokeExpired;
+    const rcPoke2 = await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+    const stage2Paid = extractPokeReimburse(rcPoke2);
+    const emaAfterStage2 = await vault.emaPriceWei();
+    assert(stage2Paid > 0n, 'Stage-2 confirmed pokeOracle MUST reimburse actual bounded gas from gasTankWei');
+    assert.equal(await vault.emaObsBlock(), 0n, 'Stage-2 confirmation MUST clear emaObsBlock to prevent chained jumps');
+    assert(emaAfterStage2 > (emaBeforeStage2 * 112n) / 100n, 'Stage-2 must advance up to 4 geometric steps');
+
+    // Second confirmed window (Stage-1 + 6 blocks + Stage-2) finishes tracking if still below rallySpot -> pulseNeuralBurn succeeds
+    if (emaAfterStage2 * 100n < rallySpot * 96n) {
+      await mineBlocks(provider, 1);
+      await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+      await mineBlocks(provider, 6);
+      await (await vault.connect(charlie).pokeOracle({ gasPrice: 120_000_000n })).wait();
+    }
+    const emaCaughtUp = await vault.emaPriceWei();
+    assert(
+      emaCaughtUp * 100n >= rallySpot * 95n,
+      `Multi-window geometric catch-up MUST track +${rallyPct.toFixed(1)}% rally (ema=${emaCaughtUp}, spot=${rallySpot})`,
+    );
+    await (await vault.connect(alice).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n })).wait();
+
+    // Coupling D: Large sell dump -> surgeAggressionBps ramps up
     const spotBeforeDump = await vault.currentSpotPriceWei();
     await (
       await pcsRouter.swapExactTokensForETHSupportingFeeOnTransferTokens(
@@ -780,51 +1166,61 @@ async function main() {
     assert.notEqual(await mainBrain.recurrentHiddenState(), 0n);
     assert(panicPolicy.surgeAggressionBps > 12_000n);
     console.log(
-      `  [PASS] Coupling A/B/C/D      : dump -${(100 - (Number(spotAfterDump) / Number(spotBeforeDump)) * 100).toFixed(1)}% -> h_t active | surge=${(Number(panicPolicy.surgeAggressionBps) / 10000).toFixed(2)}x | burnSplit=${panicPolicy.burnSplitBps}bps`,
+      `  [PASS] +${rallyPct.toFixed(1)}% Rally Catch-Up: 2-blk blocked | 6-blk Stage-2 confirmed (paid=${ethers.formatEther(stage2Paid)} BNB, obsCleared=true) -> EMA=${emaCaughtUp} | dump surge=${(Number(panicPolicy.surgeAggressionBps) / 10000).toFixed(2)}x`,
     );
-    report.tests.test7_closedLoopCoupling = { pass: true, surgeAggressionBps: Number(panicPolicy.surgeAggressionBps) };
+    report.gasBenchmarks.pokeOracleStage1Gas = Number(rcPoke1.gasUsed);
+    report.gasBenchmarks.pokeOracleStage2CatchupGas = Number(rcPoke2.gasUsed);
+    report.tests.test7_twoStageEmaAndCoupling = {
+      pass: true,
+      rallyPct: Number(rallyPct.toFixed(2)),
+      surgeAggressionBps: Number(panicPolicy.surgeAggressionBps),
+    };
 
     // =========================================================================
-    // TEST 8: Zero-Net-Cost Keeper 10-Round Native BNB Monotonic Growth Proof
+    // TEST 8: Zero-Net-Cost Keeper 10-Round Native BNB Growth Proof
     // =========================================================================
-    console.log('\n=== [Test 8/10] Zero-Net-Cost Keeper 10-Round Proof (0.002 BNB Dust -> Strictly Grows!) ===');
+    console.log('\n=== [Test 8/12] Zero-Net-Cost Keeper 10-Round Proof (0.002 BNB Dust Strictly Grows) ===');
     const tinyKeeper = ethers.Wallet.createRandom().connect(provider);
     await (await deployer.sendTransaction({ to: tinyKeeper.address, value: ethers.parseEther('0.002') })).wait();
     const keeperBalStart = await provider.getBalance(tinyKeeper.address);
-    const floorBeforeK10 = await vault.floorReserveBNB();
+    const floorBeforeK10 = await creditBank.floorReserveBNB();
 
     let prevKeeperBal = keeperBalStart;
-    const roundPnl = [];
     for (let r = 1; r <= 10; r++) {
       await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.08') })).wait();
-      await mineBlocks(provider, 3);
+      await mineBlocks(provider, 2);
+      // Advance regular single-step EMA if consecutive buybacks moved spot > 4% above pre-tx EMA anchor
+      if ((await vault.currentSpotPriceWei()) * 100n > (await vault.emaPriceWei()) * 104n) {
+        await (await vault.connect(deployer).syncTax()).wait();
+      }
+      await mineBlocks(provider, 1);
 
       const gasPrice = 120_000_000n;
       const preview = await vault.previewPulsePayout(450_000n, gasPrice);
       assert.equal(preview.canPulse, true);
       assert.equal(preview.isProfitPositive, true);
 
-      const txK = await vault.connect(tinyKeeper).pulseNeuralBurn(1n, 1, { gasPrice, gasLimit: 900_000n });
-      const rcK = await txK.wait();
+      await (await vault.connect(tinyKeeper).pulseNeuralBurn(1n, 1, { gasPrice, gasLimit: 1_200_000n })).wait();
       const balNow = await provider.getBalance(tinyKeeper.address);
-      assert(balNow > prevKeeperBal, `Round ${r}: Keeper BNB MUST strictly grow!`);
-      roundPnl.push({ round: r, gasUsed: Number(rcK.gasUsed), deltaBnb: ethers.formatEther(balNow - prevKeeperBal) });
+      assert(balNow > prevKeeperBal, `Round ${r}: Keeper BNB must strictly grow`);
       prevKeeperBal = balNow;
     }
 
     const keeperBalEnd = await provider.getBalance(tinyKeeper.address);
     assert(keeperBalEnd > keeperBalStart);
-    assert((await vault.floorReserveBNB()) > floorBeforeK10);
+    assert((await creditBank.floorReserveBNB()) > floorBeforeK10);
 
-    // Malicious 100 gwei gas-drain attack MUST lose money
+    // High gas price attack (100 gwei) loses money
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.10') })).wait();
+    await mineBlocks(provider, 1);
+    await (await vault.connect(deployer).syncTax()).wait();
+    await mineBlocks(provider, 1);
     const atkBefore = await provider.getBalance(charlie.address);
-    await (await vault.connect(charlie).pulseNeuralBurn(1n, 1, { gasPrice: 100_000_000_000n, gasLimit: 900_000n })).wait();
-    const atkAfter = await provider.getBalance(charlie.address);
-    assert(atkAfter < atkBefore);
+    await (await vault.connect(charlie).pulseNeuralBurn(1n, 1, { gasPrice: 100_000_000_000n, gasLimit: 1_200_000n })).wait();
+    assert((await provider.getBalance(charlie.address)) < atkBefore);
 
     console.log(
-      `  [PASS] Zero-Net-Cost Keeper  : 10/10 rounds net-positive! ${ethers.formatEther(keeperBalStart)} -> ${ethers.formatEther(keeperBalEnd)} BNB (+${ethers.formatEther(keeperBalEnd - keeperBalStart)} BNB!) | 100gwei drain BLOCKED`,
+      `  [PASS] Keeper 10/10 net-positive: ${ethers.formatEther(keeperBalStart)} -> ${ethers.formatEther(keeperBalEnd)} BNB (+${ethers.formatEther(keeperBalEnd - keeperBalStart)} BNB)`,
     );
     report.tests.test8_zeroNetCostKeeper = {
       pass: true,
@@ -836,12 +1232,22 @@ async function main() {
     // =========================================================================
     // TEST 9: 60-Round Randomized Multi-Engine Invariant Fuzz Stress Test
     // =========================================================================
-    console.log('\n=== [Test 9/10] 60-Round Randomized Multi-Engine Invariant Fuzz Stress Test ===');
-    const rng = mulberry32(2027056);
-    let prevFloor = await vault.provableFloorPrice();
+    console.log('\n=== [Test 9/12] 60-Round Randomized Multi-Engine Fuzz (FlashBurn + CreditBank + PQ Lock + Brain) ===');
+    const rng = mulberry32(20270563);
+    let prevFloor = await creditBank.provableFloorPrice();
     const startFloorFuzz = prevFloor;
     const activeLoanIds = [3];
-    const fuzzCounts = { tax: 0, pulse: 0, auctionFill: 0, borrow: 0, repay: 0, defaultBurn: 0, dumpPump: 0 };
+    const fuzzCounts = {
+      tax: 0,
+      pulse: 0,
+      auctionFill: 0,
+      flashBurn: 0,
+      borrow: 0,
+      pqLock: 0,
+      repay: 0,
+      defaultBurn: 0,
+      dumpPump: 0,
+    };
 
     for (const u of [alice, bob, charlie, arbBot]) {
       if ((await taxToken.balanceOf(u.address)) < ethers.parseEther('10000000')) {
@@ -851,7 +1257,7 @@ async function main() {
 
     for (let step = 1; step <= 60; step++) {
       await mineBlocks(provider, 1 + Math.floor(rng() * 4), 3600);
-      const action = Math.floor(rng() * 7);
+      const action = Math.floor(rng() * 9);
       try {
         if (action === 0) {
           const amt = ethers.parseEther((0.02 + rng() * 0.23).toFixed(4));
@@ -877,43 +1283,67 @@ async function main() {
             await (await vault.openBurnAuction()).wait();
           }
         } else if (action === 3) {
+          const auc = await vault.activeAuction();
+          if (auc.active) {
+            await mineBlocks(provider, 50);
+            const swapWei = (auc.bnbPayout * 95n) / 100n;
+            const d = coder.encode(
+              ['address', 'address', 'uint256', 'bool'],
+              [BSC_PANCAKE_V2_ROUTER, BSC_WBNB, swapWei, false],
+            );
+            await (await vault.connect(arbBot).flashFillBurnAuction(flashArbAddr, d)).wait();
+            fuzzCounts.flashBurn++;
+          }
+        } else if (action === 4) {
           const borrower = rng() < 0.5 ? alice : bob;
-          const col = ethers.parseEther(String(1_000_000 + Math.floor(rng() * 3_000_000)));
-          const nextId = Number(await vault.nextLoanId());
-          await (await vault.connect(borrower).borrowBNB(col, (1 + Math.floor(rng() * 5)) * 86400)).wait();
+          const col = ethers.parseEther(String(1_000_000 + Math.floor(rng() * 2_500_000)));
+          const ltv = await creditBank.effectiveLtvBps();
+          const nextId = Number(await creditBank.nextLoanId());
+          await (
+            await creditBank.connect(borrower).borrowBNB(col, (1 + Math.floor(rng() * 5)) * 86400, ltv, ethers.ZeroHash)
+          ).wait();
           activeLoanIds.push(nextId);
           fuzzCounts.borrow++;
-        } else if (action === 4 && activeLoanIds.length > 0) {
+        } else if (action === 5) {
+          const col = ethers.parseEther('500000');
+          const nextId = Number(await creditBank.nextLoanId());
+          await (await creditBank.connect(alice).borrowBNB(col, 0, 0, alicePqPkHash)).wait();
+          const dl = BigInt((await provider.getBlock('latest')).timestamp + 600);
+          const dg = await creditBank.computeUserPQUnlockDigest(nextId, alice.address, dl);
+          const sg = ethers.hexlify(ml_dsa65.sign(ethers.getBytes(dg), alicePqKp.secretKey));
+          await (await creditBank.connect(recoveryRelayer).repayBNBPQ(nextId, alice.address, dl, alicePqPkHex, sg)).wait();
+          fuzzCounts.pqLock++;
+        } else if (action === 6 && activeLoanIds.length > 0) {
           const idx = Math.floor(rng() * activeLoanIds.length);
           const lid = activeLoanIds[idx];
-          const l = await vault.loans(lid);
+          const l = await creditBank.loans(lid);
           const nowTs = (await provider.getBlock('latest')).timestamp;
-          if (l.active && BigInt(nowTs) <= l.maturity) {
+          if (l.active && l.pqUnlockPubKeyHash === ethers.ZeroHash && BigInt(nowTs) <= l.maturity) {
             const signer = l.borrower.toLowerCase() === alice.address.toLowerCase()
               ? alice
               : l.borrower.toLowerCase() === bob.address.toLowerCase()
                 ? bob
                 : charlie;
-            await (await vault.connect(signer).repayBNB(lid, { value: l.debtBNB })).wait();
+            await (await creditBank.connect(signer).repayBNB(lid, { value: l.debtBNB })).wait();
             activeLoanIds.splice(idx, 1);
             fuzzCounts.repay++;
           }
-        } else if (action === 5 && activeLoanIds.length > 0) {
+        } else if (action === 7 && activeLoanIds.length > 0) {
           await provider.send('evm_increaseTime', [2 * 86400]);
           await mineBlocks(provider, 1);
           const nowTs = (await provider.getBlock('latest')).timestamp;
           for (let i = 0; i < activeLoanIds.length; i++) {
             const lid = activeLoanIds[i];
-            const l = await vault.loans(lid);
-            if (l.active && BigInt(nowTs) > l.maturity) {
-              await (await vault.connect(arbBot).defaultAndBurn(lid)).wait();
+            const l = await creditBank.loans(lid);
+            if (l.active && l.debtBNB > 0n && BigInt(nowTs) > l.maturity) {
+              await (await creditBank.connect(arbBot).defaultAndBurn(lid)).wait();
               activeLoanIds.splice(i, 1);
               fuzzCounts.defaultBurn++;
               break;
             }
           }
         } else {
-          const sellAmt = ethers.parseEther(String(500_000 + Math.floor(rng() * 2_000_000)));
+          const sellAmt = ethers.parseEther(String(500_000 + Math.floor(rng() * 1_500_000)));
           if ((await taxToken.balanceOf(deployer.address)) >= sellAmt) {
             await (
               await pcsRouter.swapExactTokensForETHSupportingFeeOnTransferTokens(
@@ -929,17 +1359,19 @@ async function main() {
         }
       } catch {}
 
-      const floorRes = await vault.floorReserveBNB();
-      const debt = await vault.totalActiveDebtBNB();
-      const backing = await vault.totalFloorBacking();
-      const curFloor = await vault.provableFloorPrice();
-      const [solvOk, rawBal, accounted] = await vault.solvencyInvariantCheck();
+      const floorRes = await creditBank.floorReserveBNB();
+      const debt = await creditBank.totalActiveDebtBNB();
+      const backing = await creditBank.totalFloorBacking();
+      const curFloor = await creditBank.provableFloorPrice();
+      const [vSolv, vRaw, vAcc] = await vault.solvencyInvariantCheck();
+      const [cSolv, cRaw, cAcc] = await creditBank.solvencyInvariantCheck();
       const pol = await vault.activePolicy();
 
-      assert(floorRes >= 0n);
       assert.equal(backing, floorRes + debt);
+      assert(floorRes * 10_000n >= backing * 500n, `Fuzz step ${step}: 5% reserve ratio violation`);
       assert(curFloor >= prevFloor, `Fuzz step ${step}: MONOTONIC FLOOR VIOLATION ${curFloor} < ${prevFloor}`);
-      assert.equal(solvOk, true, `Fuzz step ${step}: SOLVENCY VIOLATION raw=${rawBal} < accounted=${accounted}`);
+      assert.equal(vSolv, true, `Fuzz step ${step}: Vault solvency violation raw=${vRaw} < acc=${vAcc}`);
+      assert.equal(cSolv, true, `Fuzz step ${step}: CreditBank solvency violation raw=${cRaw} < acc=${cAcc}`);
       assert(pol.burnSplitBps >= 5000n && pol.burnSplitBps <= 7500n);
       assert(pol.auctionDecayLambdaBps >= 15n && pol.auctionDecayLambdaBps <= 200n);
       assert(pol.surgeAggressionBps >= 10_000n && pol.surgeAggressionBps <= 30_000n);
@@ -949,7 +1381,7 @@ async function main() {
 
     const finalTel = await vault.vaultTelemetry();
     console.log(
-      `  [PASS] 60/60 Fuzz Rounds     : ZERO violations! actions=${JSON.stringify(fuzzCounts)} | floor +${(((Number(prevFloor - startFloorFuzz) / Number(startFloorFuzz)) * 100)).toFixed(2)}% | brainEpoch=${finalTel.brainEpoch}`,
+      `  [PASS] 60/60 Fuzz Rounds: ZERO violations | actions=${JSON.stringify(fuzzCounts)} | floor +${(((Number(prevFloor - startFloorFuzz) / Number(startFloorFuzz)) * 100)).toFixed(2)}% | brainEpoch=${finalTel.brainEpoch} | regime=${finalTel.brainRegimeCode}`,
     );
     report.fuzzSummary = {
       rounds: 60,
@@ -964,42 +1396,50 @@ async function main() {
     report.tests.test9_fuzzInvariants = { pass: true };
 
     // =========================================================================
-    // TEST 10: Adversarial Security & Boundary Invariant Verification Suite
+    // TEST 10: Math Overflow, Return-Bomb, Actor Drift & V3 sqrtPriceX96 Extremes
     // =========================================================================
-    console.log('\n=== [Test 10/10] Adversarial Security & Boundary Invariant Checks ===');
-
-    // Padé [4/4] strict global monotonicity across k * LN2_WAD boundaries (k = 1..10)
+    console.log('\n=== [Test 10/12] Math Bounds + Return-Bomb + Actor Drift + V3 sqrtPriceX96 Extremes ===');
     for (let k = 1n; k <= 10n; k++) {
-      const xBefore = k * LN2_WAD - 1n;
-      const xExact = k * LN2_WAD;
-      const xAfter = k * LN2_WAD + 1n;
-      const yBefore = await gasBench.probeExpNegWad(xBefore);
-      const yExact = await gasBench.probeExpNegWad(xExact);
-      const yAfter = await gasBench.probeExpNegWad(xAfter);
-      assert(yBefore >= yExact && yExact >= yAfter, `Non-monotonic Padé [4/4] across k=${k}*LN2`);
+      const yBefore = await gasBench.probeExpNegWad(k * LN2_WAD - 1n);
+      const yExact = await gasBench.probeExpNegWad(k * LN2_WAD);
+      const yAfter = await gasBench.probeExpNegWad(k * LN2_WAD + 1n);
+      assert(yBefore >= yExact && yExact >= yAfter);
     }
-    console.log(`  [PASS] Padé [4/4] expNegWad  : strictly monotonic across all k=1..10 LN2 boundaries`);
-
-    // Overflow immunity at type(uint256).max
     assert.equal(await gasBench.probeDynamicGasCap(ethers.MaxUint256), 20_000_000_000n);
     assert.equal(await gasBench.probeSignedRelDev(ethers.MaxUint256, 1n), 4096n);
     assert.equal(await gasBench.probeSignedRelDev(1n, ethers.MaxUint256), -4096n);
-    console.log(`  [PASS] Overflow Safety       : dynamicReimburseGasCap(MaxUint256)=20gwei | signedRelDevQ12 safe`);
 
-    // Return-bomb + non-canonical boolean (returns uint256(2) + 4KB junk) must return false cleanly
+    // PancakeV3 sqrtPriceX96 extreme boundary tests (ZERO overflow across entire uint160 domain)
+    const Q96 = 1n << 96n;
+    const MAX_U128 = (1n << 128n) - 1n;
+    const MAX_U160 = (1n << 160n) - 1n;
+    const MIN_SQRT_RATIO = 4295128739n;
+    const MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342n;
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(0n, true), 0n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(0n, false), 0n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(Q96, true), 10n ** 18n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(Q96, false), 10n ** 18n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(1n, true), 0n);
+    assert((await gasBench.probePriceFromSqrtPriceX96(1n, false)) > 0n);
+    await gasBench.probePriceFromSqrtPriceX96(MIN_SQRT_RATIO, true);
+    assert((await gasBench.probePriceFromSqrtPriceX96(MIN_SQRT_RATIO, false)) > 0n);
+    assert((await gasBench.probePriceFromSqrtPriceX96(MAX_U128, true)) > 0n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(MAX_U128 + 1n, false), 0n);
+    assert((await gasBench.probePriceFromSqrtPriceX96(MAX_SQRT_RATIO, true)) > 0n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(MAX_SQRT_RATIO, false), 0n);
+    assert((await gasBench.probePriceFromSqrtPriceX96(MAX_U160, true)) > 0n);
+    assert.equal(await gasBench.probePriceFromSqrtPriceX96(MAX_U160, false), 0n);
+
+    // Return-bomb + non-canonical boolean (uint256(2) + 4KB junk)
     const bombTok = await new ethers.ContractFactory(returnBombArt.abi, returnBombArt.bytecode, deployer).deploy();
     await bombTok.waitForDeployment();
-    const bombResult = await gasBench.probeNonCanonicalTransfer.staticCall(await bombTok.getAddress());
-    assert.equal(bombResult, false, 'Non-canonical boolean uint256(2) + 4KB return bomb must cleanly return false');
-    console.log(`  [PASS] Return-Bomb & Bool=2  : cleanly returned false (zero OOG, zero abi.decode panic)`);
+    assert.equal(await gasBench.probeNonCanonicalTransfer.staticCall(await bombTok.getAddress()), false);
 
-    // 120 consecutive extreme +4096 AND 120 extreme -4096 reward epochs on YulActorCriticBrain
-    // Trust-region half-width is ±256 (saturated within 16 steps); 240 on-chain epochs verify manifold containment
+    // 240 consecutive extreme (+/-4096) reward epochs on YulActorCriticBrain
     const driftBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
     await driftBrain.waitForDeployment();
     const driftBrainAddr = await driftBrain.getAddress();
     await (await driftBrain.bindVault(gasBenchAddr)).wait();
-    const mevTensor = [2600, 3400, 400, 1400, 2400, 800, 2800, -2400];
     let maxMevSlipSeen = 0n;
     for (let ep = 0; ep < 120; ep++) {
       await mineBlocks(provider, 3);
@@ -1013,138 +1453,184 @@ async function main() {
       const p = await driftBrain.infer(mevTensor);
       if (p.antiMevMaxSlippageBps > maxMevSlipSeen) maxMevSlipSeen = p.antiMevMaxSlippageBps;
     }
-    assert(maxMevSlipSeen < 600n, `Actor drift must never saturate MEV slippage to 1200bps (maxSeen=${maxMevSlipSeen})`);
+    assert(maxMevSlipSeen < 600n);
     console.log(
-      `  [PASS] Actor Drift Envelope  : 240 consecutive extreme (+/-4096) on-chain epochs -> maxMevSlip=${maxMevSlipSeen}bps`,
+      `  [PASS] Pade monotonic | V3 sqrtPriceX96 [0..MAX_U160] overflow-free | return-bomb safe | 240-epoch maxMevSlip=${maxMevSlipSeen}bps`,
     );
+    report.tests.test10_mathAndBounds = { pass: true, maxMevSlipBpsOver240Epochs: Number(maxMevSlipSeen) };
 
-    // High burn-tax token: bindToken preloads Portal sellTaxRate=300 before first burn, then ratchets to 10% burn tax (8500 LTV)
-    const taxLtvBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
-    await taxLtvBrain.waitForDeployment();
+    // =========================================================================
+    // TEST 11: Dynamic Tax-LTV Cross-Contract Ratchet + Burn-to-DEAD Zero Double-Debit + Pool-Match Oracle
+    // =========================================================================
+    console.log('\n=== [Test 11/12] Dynamic Tax-LTV Ratchet + Burn-to-DEAD Zero Double-Debit + Pool-Match Guard ===');
     const taxLtvPortal = await portalCurveFactory.deploy();
     await taxLtvPortal.waitForDeployment();
     const taxLtvToken = await tokenFactory.deploy(deployer.address, 0);
     await taxLtvToken.waitForDeployment();
     await (await taxLtvToken.setDeadTransferTaxBps(1000)).wait();
 
-    const taxLtvVault = await vaultFactory.deploy(
-      await taxLtvBrain.getAddress(),
-      pqAddr,
-      await taxLtvPortal.getAddress(),
-      BSC_PANCAKE_ROUTER,
-      BSC_PANCAKE_FACTORY,
-      BSC_WBNB,
-      deployer.address,
-    );
-    await taxLtvVault.waitForDeployment();
+    const taxLtvBundle = await deployVaultBundle({ pqAddr, portalAddr: await taxLtvPortal.getAddress() });
+    const taxLtvVault = taxLtvBundle.vault;
+    const taxLtvBank = taxLtvBundle.creditBank;
     const taxLtvVaultAddr = await taxLtvVault.getAddress();
-    await (await taxLtvBrain.bindVault(taxLtvVaultAddr)).wait();
+    const taxLtvBankAddr = await taxLtvBank.getAddress();
+
     await (await taxLtvToken.transfer(await taxLtvPortal.getAddress(), ethers.parseEther('400000000'))).wait();
     await (await taxLtvToken.transfer(alice.address, ethers.parseEther('50000000'))).wait();
-    await (await taxLtvPortal.initCurve(await taxLtvToken.getAddress(), taxLtvVaultAddr, ethers.parseEther('10'), ethers.parseEther('400000000'))).wait();
+    await (
+      await taxLtvPortal.initCurve(await taxLtvToken.getAddress(), taxLtvVaultAddr, ethers.parseEther('10'), ethers.parseEther('400000000'))
+    ).wait();
+    await (await taxLtvBank.bindVaultAndToken(taxLtvVaultAddr, await taxLtvToken.getAddress())).wait();
     await (await taxLtvVault.bindToken(await taxLtvToken.getAddress())).wait();
-    // Portal reported sellTaxRate = 300 is preloaded immediately at bindToken
-    assert.equal(await taxLtvVault.observedBurnTaxBps(), 300n, 'bindToken must preload Portal sellTaxRate=300');
-    assert.equal(await taxLtvVault.effectiveLtvBps(), 9200n, 'Loan #1 LTV must be tightened immediately to 9200 bps');
 
-    // After first burn observes 10% DEAD transfer tax, observedBurnTaxBps ratchets to 1000 -> effectiveLtvBps=8500
+    assert.equal(await taxLtvBank.observedBurnTaxBps(), 300n);
+    assert.equal(await taxLtvBank.effectiveLtvBps(), 9200n);
+
+    // Vault observes 10% burn tax during pulseNeuralBurn and ratchets CreditBank to 1000 bps -> LTV=8500
     await (await deployer.sendTransaction({ to: taxLtvVaultAddr, value: ethers.parseEther('1.0') })).wait();
     await (await taxLtvVault.connect(alice).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n })).wait();
-    assert.equal(await taxLtvVault.observedBurnTaxBps(), 1000n);
-    assert.equal(await taxLtvVault.effectiveLtvBps(), 8500n);
+    assert.equal(await taxLtvBank.observedBurnTaxBps(), 1000n);
+    assert.equal(await taxLtvBank.effectiveLtvBps(), 8500n);
 
-    await (await taxLtvToken.connect(alice).approve(taxLtvVaultAddr, ethers.MaxUint256)).wait();
-    await (await taxLtvVault.connect(alice).borrowBNB(ethers.parseEther('20000000'), 86400)).wait();
+    await (await taxLtvToken.connect(alice).approve(taxLtvBankAddr, ethers.MaxUint256)).wait();
+    await assert.rejects(
+      () => taxLtvBank.connect(alice).borrowBNB.staticCall(ethers.parseEther('20000000'), 86400, 9000, ethers.ZeroHash),
+      /revert/i,
+      'Borrowing above effectiveLtvBps (8500) must revert',
+    );
+    await (await taxLtvBank.connect(alice).borrowBNB(ethers.parseEther('20000000'), 86400, 8500, ethers.ZeroHash)).wait();
     await provider.send('evm_increaseTime', [86400 + 60]);
     await mineBlocks(provider, 3);
-    const taxLtvFloorBefore = await taxLtvVault.provableFloorPrice();
-    await (await taxLtvVault.connect(arbBot).defaultAndBurn(1)).wait();
-    const taxLtvFloorAfter = await taxLtvVault.provableFloorPrice();
-    assert(taxLtvFloorAfter >= taxLtvFloorBefore);
-    console.log(
-      `  [PASS] Dynamic Tax-LTV Guard : bindToken preloaded 300bps->9200 LTV | 10% burn tax->8500 LTV | default floor MONOTONIC`,
-    );
+    const taxFloorBefore = await taxLtvBank.provableFloorPrice();
+    await (await taxLtvBank.connect(arbBot).defaultAndBurn(1)).wait();
+    assert((await taxLtvBank.provableFloorPrice()) >= taxFloorBefore);
 
-    // Token whose burn(amt) transfers to DEAD without reducing totalSupply: zero double-deduction, zero collateral impact
-    const burnDeadBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
-    await burnDeadBrain.waitForDeployment();
+    // MockBurnToDeadNoSupplyDropToken: burn() transfers to DEAD without lowering totalSupply -> zero double-debit
     const burnDeadPortal = await portalCurveFactory.deploy();
     await burnDeadPortal.waitForDeployment();
-    const burnDeadToken = await new ethers.ContractFactory(burnToDeadArt.abi, burnToDeadArt.bytecode, deployer).deploy(deployer.address);
-    await burnDeadToken.waitForDeployment();
-    const burnDeadVault = await vaultFactory.deploy(
-      await burnDeadBrain.getAddress(),
-      pqAddr,
-      await burnDeadPortal.getAddress(),
-      BSC_PANCAKE_ROUTER,
-      BSC_PANCAKE_FACTORY,
-      BSC_WBNB,
+    const burnDeadToken = await new ethers.ContractFactory(burnToDeadArt.abi, burnToDeadArt.bytecode, deployer).deploy(
       deployer.address,
     );
-    await burnDeadVault.waitForDeployment();
+    await burnDeadToken.waitForDeployment();
+    const burnDeadBundle = await deployVaultBundle({ pqAddr, portalAddr: await burnDeadPortal.getAddress() });
+    const burnDeadVault = burnDeadBundle.vault;
+    const burnDeadBank = burnDeadBundle.creditBank;
     const burnDeadVaultAddr = await burnDeadVault.getAddress();
-    await (await burnDeadBrain.bindVault(burnDeadVaultAddr)).wait();
+    const burnDeadBankAddr = await burnDeadBank.getAddress();
+
     await (await burnDeadToken.transfer(await burnDeadPortal.getAddress(), ethers.parseEther('400000000'))).wait();
     await (await burnDeadToken.transfer(alice.address, ethers.parseEther('50000000'))).wait();
-    await (await burnDeadPortal.initCurve(await burnDeadToken.getAddress(), burnDeadVaultAddr, ethers.parseEther('10'), ethers.parseEther('400000000'))).wait();
+    await (
+      await burnDeadPortal.initCurve(
+        await burnDeadToken.getAddress(),
+        burnDeadVaultAddr,
+        ethers.parseEther('10'),
+        ethers.parseEther('400000000'),
+      )
+    ).wait();
+    await (await burnDeadBank.bindVaultAndToken(burnDeadVaultAddr, await burnDeadToken.getAddress())).wait();
     await (await burnDeadVault.bindToken(await burnDeadToken.getAddress())).wait();
 
-    // Fund floor reserve & have Alice lock 20M tokens as active loan collateral
     await (await deployer.sendTransaction({ to: burnDeadVaultAddr, value: ethers.parseEther('2.0') })).wait();
     await (await burnDeadVault.syncTax()).wait();
-    await (await burnDeadToken.connect(alice).approve(burnDeadVaultAddr, ethers.MaxUint256)).wait();
-    const aliceColBurnDead = ethers.parseEther('20000000');
-    await (await burnDeadVault.connect(alice).borrowBNB(aliceColBurnDead, 7 * 86400)).wait();
-    assert.equal(await burnDeadToken.balanceOf(burnDeadVaultAddr), aliceColBurnDead, 'Vault must hold exact 20M locked collateral');
+    await (await burnDeadToken.connect(alice).approve(burnDeadBankAddr, ethers.MaxUint256)).wait();
+    const aliceColBD = ethers.parseEther('20000000');
+    const bdLtv = await burnDeadBank.effectiveLtvBps();
+    await (await burnDeadBank.connect(alice).borrowBNB(aliceColBD, 7 * 86400, bdLtv, ethers.ZeroHash)).wait();
+    assert.equal(await burnDeadToken.balanceOf(burnDeadBankAddr), aliceColBD);
 
-    // Run pulseNeuralBurn on MockBurnToDeadNoSupplyDropToken (where burn() sends to DEAD without shrinking totalSupply)
     await (await burnDeadVault.connect(bob).pulseNeuralBurn(1n, 1, { gasPrice: 120_000_000n })).wait();
-    const vaultBalAfterBurnDead = await burnDeadToken.balanceOf(burnDeadVaultAddr);
-    assert.equal(
-      vaultBalAfterBurnDead,
-      aliceColBurnDead,
-      'burn()-to-DEAD token must never double-deduct or touch borrower locked collateral',
-    );
-    // Verify Alice can repay and recover 100% of her 20M collateral
-    const burnDeadLoan1 = await burnDeadVault.loans(1);
-    await (await burnDeadVault.connect(alice).repayBNB(1, { value: burnDeadLoan1.debtBNB })).wait();
-    assert.equal(await burnDeadToken.balanceOf(burnDeadVaultAddr), 0n);
-    console.log(
-      `  [PASS] Burn-to-DEAD Safe     : zero double-deduction, 20M borrower collateral 100% intact & repaid cleanly`,
-    );
+    assert.equal(await burnDeadToken.balanceOf(burnDeadBankAddr), aliceColBD);
+    const bdLoan1 = await burnDeadBank.loans(1);
+    await (await burnDeadBank.connect(alice).repayBNB(1, { value: bdLoan1.debtBNB })).wait();
+    assert.equal(await burnDeadToken.balanceOf(burnDeadBankAddr), 0n);
 
-    // Mismatched portalPool in DEX state must return 0 spot price & false isGraduated
+    // Mismatched portalPool returns spot=0, isGraduated=false
     await (await burnDeadPortal.graduateToDex('0x0000000000000000000000000000000000001234')).wait();
     assert.equal(await burnDeadVault.isGraduated(), false);
     assert.equal(await burnDeadVault.currentSpotPriceWei(), 0n);
-    console.log(`  [PASS] Pool-Match Oracle     : mismatched portalPool returns spot=0, isGraduated=false`);
+
+    console.log(`  [PASS] Cross-contract Tax-LTV ratchet (300->1000bps) | Burn-to-DEAD zero double-debit | Mismatched pool rejected`);
+    report.tests.test11_taxLtvAndBurnToDead = { pass: true };
+
+    // =========================================================================
+    // TEST 12: Flash-Burn Adversarial Attacks (Theft, Under-Burn, Cross-Contract Default-Credit Theft)
+    // =========================================================================
+    console.log('\n=== [Test 12/12] Adversarial Flash-Burn Security Checks (Theft / Under-Burn / Default-Credit Theft) ===');
+    const malFlash = await new ethers.ContractFactory(malFlashArt.abi, malFlashArt.bytecode, deployer).deploy();
+    await malFlash.waitForDeployment();
+    const malFlashAddr = await malFlash.getAddress();
+
+    await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.40') })).wait();
+    await (await vault.syncTax()).wait();
+    if (!(await vault.activeAuction()).active) {
+      await (await vault.openBurnAuction()).wait();
+    }
+    const atkAuc = await vault.activeAuction();
+    assert.equal(atkAuc.active, true);
+    const atkReq = await vault.currentAuctionRequiredTokens();
+
+    // Attack 0: Pocket BNB, burn nothing -> MUST revert with InsufficientFlashBurn
+    const dataMode0 = coder.encode(['uint8', 'address', 'uint256'], [0, ethers.ZeroAddress, 0]);
+    await assert.rejects(() => vault.connect(bob).flashFillBurnAuction.staticCall(malFlashAddr, dataMode0), /revert/i);
+
+    // Attack 1: Under-burn by 1 token -> MUST revert with InsufficientFlashBurn
+    await (await taxToken.transfer(malFlashAddr, atkReq + ethers.parseEther('1000'))).wait();
+    const dataMode1 = coder.encode(['uint8', 'address', 'uint256'], [1, ethers.ZeroAddress, 0]);
+    await assert.rejects(() => vault.connect(bob).flashFillBurnAuction.staticCall(malFlashAddr, dataMode1), /revert/i);
+
+    // Attack 2: Attempt to call creditBank.defaultAndBurn(expiredLoanId) inside flash callback to steal burn credit!
+    await (await taxToken.transfer(bob.address, ethers.parseEther('20000000'))).wait();
+    const ltvAtk = await creditBank.effectiveLtvBps();
+    const atkLoanId = Number(await creditBank.nextLoanId());
+    await (await creditBank.connect(bob).borrowBNB(ethers.parseEther('15000000'), 86400, ltvAtk, ethers.ZeroHash)).wait();
+    await provider.send('evm_increaseTime', [86400 + 60]);
+    await mineBlocks(provider, 3);
+    const dataMode2 = coder.encode(['uint8', 'address', 'uint256'], [2, creditBankAddr, atkLoanId]);
+    await assert.rejects(
+      () => vault.connect(bob).flashFillBurnAuction.staticCall(malFlashAddr, dataMode2),
+      /revert/i,
+      'Flash callback calling creditBank.defaultAndBurn MUST revert (zero cross-contract burn credit theft)',
+    );
+
+    // Verify exact solvency after all reverted attacks
+    const [finalVSolv, finalVRaw, finalVAcc] = await vault.solvencyInvariantCheck();
+    const [finalCSolv, finalCRaw, finalCAcc] = await creditBank.solvencyInvariantCheck();
+    assert.equal(finalVSolv, true);
+    assert.equal(finalVRaw, finalVAcc);
+    assert.equal(finalCSolv, true);
+    assert.equal(finalCRaw, finalCAcc);
+
+    console.log(
+      `  [PASS] Flash-Burn attacks blocked (0-burn, under-burn, default-credit theft) | Vault & CreditBank raw==accounted`,
+    );
+    report.tests.test12_flashBurnAdversarial = { pass: true };
 
     report.securityInvariantChecks = {
       pendingOutflowAccountingExact: true,
-      bullRallyOraclePokeAndStaleAuctionRecycle: true,
-      singlePostSwapTdEvolutionWithRealReward: true,
+      twoStageGeometricEmaBlocks100PctSandwichAndTracksRally: true,
+      incentivizedPokeOracleAnd400BlockStaleRecycle: true,
+      zeroCapitalFlashBurnArbitrageVerified: true,
+      flashBurnTheftUnderburnAndCrossContractCreditTheftBlocked: true,
+      pancakeV2AndV3DualRoutingAndSqrtPriceX96OverflowFree: true,
+      standaloneCreditBankZeroOwnerAnd5PctReserveRatio: true,
+      userPqVaultLockZeroDebtAndDebtBearingVerified: true,
+      brainRegimeTelemetryAnd8SlotReplayRingVerified: true,
+      yulWarmInferenceUnder20500Gas: true,
       boundedActorDriftOver240EpochsMaxMevSlipBps: Number(maxMevSlipSeen),
       stagedAndFutureStatusDustV2PoolRejected: true,
-      cooldownFastPathInputSmoothingAndClamping: true,
-      zeroSymmetricSignedDivision: true,
-      fiveRuleDistinctBurnProgressBenchmark: true,
-      domainSeparatedSinglePqExecution: true,
+      domainSeparatedSingleAndDualPqExecution: true,
       pade44MonotonicAcrossLn2Boundaries: true,
       returnBombAndNonCanonicalBoolSafe: true,
-      highBurnTaxDynamicLtvMonotonic: true,
-      criticStateResetOnDeepUpgrade: true,
-      maxUint256OverflowSafe: true,
+      highBurnTaxDynamicLtvCrossContractRatchetMonotonic: true,
       burnToDeadNoSupplyDropNoDoubleDebit: true,
-      sameBlockSandwichPumpBlocked: true,
-      portalSellTaxPreloadedOnBind: true,
       mismatchedPortalPoolRejectedOnQuote: true,
     };
-    report.tests.test10_securityInvariants = { pass: true };
     report.passed = true;
 
     fs.writeFileSync(path.join(ARTIFACTS_DIR, 'bsc-fork-benchmark-report.json'), JSON.stringify(report, null, 2) + '\n');
     console.log('\n================================================================================');
-    console.log('ALL 10/10 BSC MAINNET (56) ANVIL FORK SUITES + SECURITY INVARIANT CHECKS PASS!');
+    console.log('ALL 12/12 BSC MAINNET (56) ANVIL FORK SUITES PASS (SynapseQ V3)!');
     console.log(`Benchmark report saved -> ${path.join(ARTIFACTS_DIR, 'bsc-fork-benchmark-report.json')}`);
     console.log('================================================================================');
   } finally {

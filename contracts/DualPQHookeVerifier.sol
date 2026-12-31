@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-/// @title DualPQHookeVerifier — Dual-Heterogeneous Post-Quantum Sovereignty + BEP-736 Hooke Auto-Upgrade
-/// @notice Zero-admin, immutable verifier combining NIST FIPS-204 (ML-DSA-65, lattice-based) and
-///         NIST FIPS-205 (SLH-DSA-SHA2-128s, stateless hash-based) with automatic BEP-736 BSC Hooke
-///         native precompile (`0x71` / `0x72`) activation and domain-separated hash-chain anti-replay.
-/// @dev Enforces domain-separated digest construction (`SYNAPSE_PQ27_SINGLE_OP` vs `SYNAPSE_PQ27_DUAL_GOV`)
-///      binding `chainid`, `verifier`, `consumer`, monotonic nonce/epoch, `action`, and `payloadHash`
-///      to prevent cross-function and cross-epoch signature replay. `nativePrecompilesActive()` probes
-///      `0x71` and `0x72` with the canonical 4-byte invalid BEP-736 vector `0x01020304`.
+/// @title DualPQHookeVerifier
+/// @notice Zero-admin, immutable post-quantum verifier combining NIST FIPS-204 (ML-DSA-65) and
+///         NIST FIPS-205 (SLH-DSA-SHA2-128s) with automatic BEP-736 native precompile (`0x71` / `0x72`)
+///         activation, domain-separated hash-chain anti-replay, and user-level external ML-DSA-65 verification.
 contract DualPQHookeVerifier {
     address public constant BSC_MAINNET_ML_VERIFIER = 0xaf966D966D97883a8Bb52f57a8933AC36FB77126;
     address public constant BSC_MAINNET_SLH_VERIFIER = 0xaA9B58FF401A68C546c6367549f37A8E91D45011;
@@ -23,7 +19,7 @@ contract DualPQHookeVerifier {
     uint256 public constant SLH_PK_LEN = 32;
     uint256 public constant SLH_SIG_LEN = 7856;
 
-    // verifyPure(bytes,bytes,bytes,bytes) on Glaux SLH-DSA-SHA2-128s EVM verifier
+    // verifyPure(bytes,bytes,bytes,bytes) on SLH-DSA-SHA2-128s EVM verifier
     bytes4 private constant SLH_VERIFY_PURE_SELECTOR = 0x3187b2d4;
 
     address public immutable mlVerifier;
@@ -85,12 +81,9 @@ contract DualPQHookeVerifier {
     }
 
     /// @notice Probes BEP-736 native precompiles `0x71` (ML-DSA-65) and `0x72` (SLH-DSA-128s) using `0x01020304`.
-    function nativePrecompilesActive() external view returns (bool mlNative, bool slhNative) {
-        (bool okMl, bytes memory retMl) = NATIVE_ML.staticcall(abi.encodePacked(HOOKE_PROBE_VECTOR));
-        mlNative = okMl && retMl.length == 32 && uint256(bytes32(retMl)) == 0;
-
-        (bool okSlh, bytes memory retSlh) = NATIVE_SLH.staticcall(abi.encodePacked(HOOKE_PROBE_VECTOR));
-        slhNative = okSlh && retSlh.length == 32 && uint256(bytes32(retSlh)) == 0;
+    function nativePrecompilesActive() public view returns (bool mlNative, bool slhNative) {
+        mlNative = _isMlNativeActive();
+        slhNative = _isSlhNativeActive();
     }
 
     /// @notice Returns the deterministic current hash-chain tip for `consumer` (auto-seeded on first read).
@@ -131,6 +124,27 @@ contract DualPQHookeVerifier {
                 payloadHash
             )
         );
+    }
+
+    /// @notice Verifies an arbitrary holder's ML-DSA-65 signature without mutating protocol nonces or hash chains.
+    /// @dev Enforces native `0x71` verification with zero fallback once BEP-736 precompile is active;
+    ///      otherwise verifies via the codehash-pinned EVM verifier.
+    function verifyExternalMLDSA(bytes32 digest, bytes calldata mlPubKey, bytes calldata mlSig)
+        external
+        view
+        returns (bool ok, bool usedNative)
+    {
+        if (mlPubKey.length != ML_PK_LEN || mlSig.length != ML_SIG_LEN) revert InvalidKeyOrSigLength();
+
+        if (_isMlNativeActive()) {
+            (bool nOk, bytes memory nRet) = NATIVE_ML.staticcall(abi.encodePacked(mlPubKey, digest, mlSig));
+            if (!nOk) revert NativePrecompileError();
+            return (nRet.length == 32 && uint256(bytes32(nRet)) == 1, true);
+        }
+
+        if (mlVerifier.codehash != mlVerifierCodehash) revert VerifierCodeChanged();
+        (bool callOk, bytes memory ret) = mlVerifier.staticcall(abi.encodePacked(mlPubKey, mlSig, digest));
+        return (callOk && ret.length == 32 && uint256(bytes32(ret)) == 1, false);
     }
 
     function verifyMLDSA(bytes calldata pubKey, bytes calldata sig, bytes32 digest)
@@ -199,6 +213,16 @@ contract DualPQHookeVerifier {
         emit DualPQHashChainAdvanced(msg.sender, newEpoch, newTip, action, payloadHash, usedNativeMl, usedNativeSlh);
     }
 
+    function _isMlNativeActive() internal view returns (bool mlNative) {
+        (bool okMl, bytes memory retMl) = NATIVE_ML.staticcall(abi.encodePacked(HOOKE_PROBE_VECTOR));
+        mlNative = okMl && retMl.length == 32 && uint256(bytes32(retMl)) == 0;
+    }
+
+    function _isSlhNativeActive() internal view returns (bool slhNative) {
+        (bool okSlh, bytes memory retSlh) = NATIVE_SLH.staticcall(abi.encodePacked(HOOKE_PROBE_VECTOR));
+        slhNative = okSlh && retSlh.length == 32 && uint256(bytes32(retSlh)) == 0;
+    }
+
     function _verifyPinnedMLDSA(bytes calldata pubKey, bytes calldata sig, bytes32 digest)
         internal
         view
@@ -238,7 +262,7 @@ contract DualPQHookeVerifier {
             return true;
         }
 
-        // 2) Pre-Hooke fallback -> codehash-pinned Glaux EVM verifier verifyPure(pk, "", digest, sig)
+        // 2) Pre-Hooke fallback -> codehash-pinned EVM verifier verifyPure(pk, "", digest, sig)
         if (slhVerifier.codehash != slhVerifierCodehash) revert VerifierCodeChanged();
         bytes memory data =
             abi.encodeWithSelector(SLH_VERIFY_PURE_SELECTOR, pubKey, bytes(""), abi.encodePacked(digest), sig);

@@ -1,20 +1,25 @@
 #!/usr/bin/env node
 /**
- * SYNAPSE-PQ27 (`NeuroQuantumFlapVaultV2`) — Independent Formal Mathematical & Economic Invariant Suite
+ * SynapseQ V3 (`NeuroQuantumFlapVaultV3` + `SynapseFloorCreditBank` + `YulActorCriticBrain`)
+ * Independent Property-Based 256-Bit Arithmetic & Economic Invariant Testing Suite
  *
- * Strictly mirrors the deployed Solidity 0.8.30 + Pure Yul contract algorithms using exact 256-bit BigInt
- * integer arithmetic (checked uint256 overflow guards, exact Yul `sdiv` truncation toward zero, exact `sar`
- * two's-complement arithmetic shift, and 16-bit `signextend`) — ZERO floating-point approximations in EVM paths.
+ * Strictly mirrors the Solidity 0.8.30 + Pure Yul contract algorithms using exact 256-bit BigInt
+ * integer arithmetic (checked uint256 overflow guards, exact 512-bit `mulmod(..., not(0))` Yul
+ * assembly emulation, exact Yul `sdiv` truncation toward zero, exact `sar` two's-complement shift,
+ * and 16-bit `signextend`) — ZERO floating-point approximations in EVM paths.
  *
- * Six Property-Based 256-Bit Arithmetic Test Suites:
- *   1. Padé [4/4] `expNegWad` global wei-by-wei monotonicity (all 59 k*ln(2) seams + 12,000 samples) & < 1.5e-9 error bound
+ * Nine Property-Based 256-Bit Arithmetic Test Suites:
+ *   1. Padé [4/4] `expNegWad` global wei-by-wei monotonicity (all 60 k*ln(2) seams + 12,000 samples) & < 1.5e-9 error bound
  *   2. Odd-symmetric `sdiv` vs two's-complement `sar` 20,000-round zero-bias Monte Carlo + 5,000-epoch Actor anti-saturation
- *   3. 100% bank-run & default zero-bad-debt conservation across 1,000 random market scenarios (tau_burn in {0..10%})
- *   4. Friction-adjusted risk-free floor-put arbitrage closed-loop simulation (zero DEX sells, strictly rising P_floor)
+ *   3. 100% bank-run & default zero-bad-debt conservation across 1,600 random market scenarios (`SynapseFloorCreditBank`)
+ *   4. Friction-adjusted risk-free floor-put arbitrage closed-loop simulation (6 friction pairs, zero DEX sells, rising P_floor)
  *   5. Dynamic basefee-anchored gas reimbursement cap overflow & clamp stress (0.01..500 gwei + 2^255 + 2^256-1) + Keeper 115% gate
- *   6. Single-block flash-loan (-99% crash / +1000x pump) anti-poisoning on fast-path & evolve-path (|Δx̃| <= 512)
+ *   6. Single-block flash-loan (-99% crash / +1000x pump) anti-poisoning on fast-path & evolve-path (12,004 transitions)
+ *   7. Two-stage cross-block geometric EMA oracle (confirm=6, maxAge=32, maxSteps=4, post-Stage2 clear) vs V2 (5,000 scenarios)
+ *   8. Zero-capital flash Dutch burn auction (`flashFillBurnAuction`) zero-leakage, anti-double-counting & stale-400 recycle (2,000 rounds)
+ *   9. PancakeSwap V3 `sqrtPriceX96` [MIN_SQRT_RATIO, MAX_SQRT_RATIO] precision (5,000 samples) + mixed PQ Vault Lock & >=0.001 BNB min-debt solvency
  *
- * Outputs structured verification evidence to `docs/formal-verification-metrics.json` for Whitepaper Section 8.
+ * Outputs structured property-based 256-bit arithmetic testing metrics to `docs/formal-verification-metrics.json`.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,7 +36,9 @@ const OUTPUT_METRICS_PATH = path.join(ROOT, 'docs', 'formal-verification-metrics
 // 0. Exact 256-bit EVM Integer Primitives & Deterministic SplitMix64 BigInt PRNG
 // ============================================================================
 const UINT256_MAX = (1n << 256n) - 1n;
+const UINT160_MAX = (1n << 160n) - 1n;
 const UINT128_MAX = (1n << 128n) - 1n;
+const UINT64_MAX = (1n << 64n) - 1n;
 const INT256_MAX = (1n << 255n) - 1n;
 const INT256_MIN = -(1n << 255n);
 const MASK_64 = (1n << 64n) - 1n;
@@ -42,6 +49,8 @@ const B2_BIAS_MASK = (1n << 80n) - 1n;
 const WAD = 1_000_000_000_000_000_000n; // 1e18
 const GWEI = 1_000_000_000n; // 1e9
 const LN2_WAD = 693_147_180_559_945_309n; // floor(ln(2) * 1e18), exact SynapseMathLib constant
+const Q192 = 1n << 192n;
+const Q192_WAD = Q192 * WAD; // exact SynapseMathLib.Q192_WAD constant
 
 // Exact ln(2) * 10^40 for arbitrary-precision ground-truth reference math (40 decimal digits)
 const E40 = 10n ** 40n;
@@ -52,15 +61,22 @@ const MIN_GAS_CAP_WEI = 120_000_000n; // 0.12 gwei
 const MAX_GAS_CAP_WEI = 20_000_000_000n; // 20 gwei
 const BASEFEE_OFFSET_WEI = 50_000_000n; // +0.05 gwei
 
-// Exact NeuroQuantumFlapVaultV2 accounting constants
+// Exact SynapseFloorCreditBank constants
 const MAX_LTV_BPS = 9500n;
 const LOAN_ORIG_FEE_BPS = 50n; // 0.5%
-const ORIG_FEE_TO_GAS_BPS = 2000n; // 20% of orig fee -> gasTank (capped at 0.05 BNB), 80%+ -> floorReserveBNB
+const ORIG_FEE_TO_GAS_BPS = 2000n; // 20% of orig fee -> Vault gas tank (capped at 0.05 BNB), 80%+ -> floorReserveBNB
 const DEFAULT_CALLER_SURPLUS_BPS = 1000n; // 10% of proven surplus
+const MIN_RESERVE_RATIO_BPS = 500n; // floorReserveBNB >= 5% of totalFloorBacking()
 const MAX_DEFAULT_BOUNTY_WEI = 10_000_000_000_000_000n; // 0.01 BNB
 const MIN_CIRCULATING_GUARD = 1_000_000_000_000_000_000n; // 1e18 (1 token)
+const MIN_DEBT_PRINCIPAL_WEI = 1_000_000_000_000_000n; // 0.001 BNB minimum debt loan principal
+const MIN_BRAIN_SIGNAL_PRINCIPAL_WEI = 5_000_000_000_000_000n; // 0.005 BNB brain feedback threshold
+
+// Exact NeuroQuantumFlapVaultV3 & SynapseUISchema constants
 const MAX_GAS_TANK_WEI = 50_000_000_000_000_000n; // 0.05 BNB
 const MAX_TOTAL_PAYOUT_PER_PULSE = 6_000_000_000_000_000n; // 0.006 BNB
+const MAX_POKE_REIMBURSE_WEI = 500_000_000_000_000n; // 0.0005 BNB
+const MAX_RECYCLE_REIMBURSE_WEI = 1_000_000_000_000_000n; // 0.001 BNB
 const MAX_PAYOUT_PCT_OF_TAX_BPS = 500n; // <= 5% available tax
 const MAX_PAYOUT_PCT_OF_STRIKE_BPS = 1000n; // <= 10% of actual strikeBnb
 const CALLER_BOUNTY_BPS = 50n; // 0.5% of strikeBnb
@@ -69,9 +85,19 @@ const GAS_REIMBURSE_OVERHEAD = 65_000n;
 const MIN_GATLING_TRIGGER_WEI = 3_000_000_000_000_000n; // 0.003 BNB
 const MIN_ROUND_SPEND_WEI = 3_000_000_000_000_000n; // 0.003 BNB
 const BASE_GATLING_LOT_WEI = 50_000_000_000_000_000n; // 0.05 BNB
+const MIN_AUCTION_LOT_WEI = 5_000_000_000_000_000n; // 0.005 BNB
+const MAX_AUCTION_LOT_WEI = 250_000_000_000_000_000n; // 0.25 BNB
+const STALE_AUCTION_BLOCKS = 400n; // V3 stale auction recycle threshold
+const MIN_CONFIRM_BLOCKS = 6n; // V3 Stage-2 oracle min confirmation window
+const MAX_OBS_AGE_BLOCKS = 32n; // V3 Stage-1 observation expiry window
+const MAX_STAGE2_STEPS = 4n; // V3 Stage-2 max geometric 5% steps per confirmation (1.05^4 = 1.2155x)
 const GAS_TANK_TAX_BPS = 500n;
 const AUCTION_SHARE_OF_BURN_BPS = 4000n;
 const PROFIT_GATE_MIN_PCT = 115n;
+
+// Exact PancakeSwap V3 tick sqrtPriceX96 constants (SynapseUISchema)
+const V3_MIN_SQRT_RATIO = 4_295_128_739n;
+const V3_MAX_SQRT_RATIO = 1_461_446_703_485_210_103_287_273_052_203_988_822_378_723_970_342n;
 
 // Exact YulActorCriticBrain constants
 const W_MIN = -8192n;
@@ -117,12 +143,37 @@ function evmUDiv(a, b) {
   if (b === 0n) throw new RangeError('EVM division by zero');
   return assertUint256(a / b, 'udiv');
 }
+function evmWrapMul(a, b) {
+  assertUint256(a, 'wrapMul.a');
+  assertUint256(b, 'wrapMul.b');
+  return (a * b) & UINT256_MAX;
+}
+function evmWrapSub(a, b) {
+  assertUint256(a, 'wrapSub.a');
+  assertUint256(b, 'wrapSub.b');
+  return (a - b) & UINT256_MAX;
+}
+function evmMulMod(a, b, m) {
+  assertUint256(a, 'mulmod.a');
+  assertUint256(b, 'mulmod.b');
+  assertUint256(m, 'mulmod.m');
+  if (m === 0n) return 0n;
+  return (a * b) % m;
+}
+function evmShl(shift, val) {
+  assertUint256(val, 'shl.val');
+  return (val << BigInt(shift)) & UINT256_MAX;
+}
+function evmShr(shift, val) {
+  assertUint256(val, 'shr.val');
+  return val >> BigInt(shift);
+}
 
 /** EVM SDIV: exact signed truncation toward zero (`f(-x) == -f(x)`). */
 function evmSdiv(a, b) {
   assertInt256(a, 'sdiv.a');
   assertInt256(b, 'sdiv.b');
-  if (b === 0n) return 0n; // EVM SDIV by 0 returns 0
+  if (b === 0n) return 0n;
   if (a === INT256_MIN && b === -1n) return INT256_MIN;
   return assertInt256(a / b, 'sdiv.out');
 }
@@ -145,6 +196,24 @@ function clampBig(v, lo, hi) {
 
 function absBig(v) {
   return v < 0n ? -v : v;
+}
+
+function ceilDiv(a, b) {
+  if (b === 0n) throw new RangeError('ceilDiv by zero');
+  if (a === 0n) return 0n;
+  return (a + b - 1n) / b;
+}
+
+/** Exact arbitrary-precision integer square root: floor(sqrt(n)). */
+function isqrt(n) {
+  if (n < 0n) throw new RangeError('isqrt of negative');
+  if (n < 2n) return n;
+  let x0 = 1n << BigInt((n.toString(2).length + 1) >> 1);
+  while (true) {
+    const x1 = (x0 + n / x0) >> 1n;
+    if (x1 >= x0) return x0;
+    x0 = x1;
+  }
 }
 
 function pack8Signed(arr) {
@@ -171,7 +240,7 @@ function unpack16Signed(word) {
   return out;
 }
 
-/** Deterministic SplitMix64 BigInt PRNG for 100% reproducible Monte Carlo & fuzzing. */
+/** Deterministic SplitMix64 BigInt PRNG for 100% reproducible Monte Carlo & property testing. */
 function createSplitMix64(seedBig = 20270517n) {
   let state = seedBig & MASK_64;
   function nextU64() {
@@ -238,7 +307,7 @@ function expNegWad(xWad) {
   return expNegR >> k;
 }
 
-/** Legacy Padé [3/3] formula (pre-hardening) strictly for seam-inversion comparison. */
+/** Legacy Padé [3/3] formula strictly for seam-inversion baseline comparison. */
 function legacyPade33ExpNegWad(xWad) {
   if (xWad === 0n) return WAD;
   const k = xWad / LN2_WAD;
@@ -256,12 +325,11 @@ function legacyPade33ExpNegWad(xWad) {
 /** 40-decimal-digit BigInt ground truth for exp(-xWad / 1e18) * 10^40. */
 function expNegExactE40(xWad) {
   if (xWad === 0n) return E40;
-  const x40 = xWad * 10n ** 22n; // exact scaling from 1e18 to 1e40
+  const x40 = xWad * 10n ** 22n;
   const m = x40 / LN2_E40;
   if (m >= 140n) return 0n;
-  const u = x40 - m * LN2_E40; // u in [0, ln(2)*1e40)
+  const u = x40 - m * LN2_E40;
 
-  // Alternating Taylor series: sum_{n=0..36} (-1)^n * u^n / (n! * 10^(40n))
   let term = E40;
   let sum = E40;
   for (let n = 1n; n <= 36n; n++) {
@@ -269,7 +337,6 @@ function expNegExactE40(xWad) {
     if (term === 0n) break;
     sum = n % 2n === 1n ? sum - term : sum + term;
   }
-  // Exact division by 2^m with half-up rounding in 1e40 units
   if (m === 0n) return sum;
   const half = 1n << (m - 1n);
   return (sum + half) >> m;
@@ -308,8 +375,61 @@ function signedRelDevQ12(currentVal, refVal) {
   }
 }
 
+/**
+ * Exact instruction-for-instruction 256-bit EVM assembly mirror of
+ * `SynapseMathLib.priceFromSqrtPriceX96(uint160 sqrtPriceX96, bool tokenIsToken0)`.
+ * Checked guards assert zero uint256 wrap-around overflow in every shift and multiply.
+ */
+function priceFromSqrtPriceX96(sqrtPriceX96, tokenIsToken0) {
+  if (typeof sqrtPriceX96 !== 'bigint' || sqrtPriceX96 < 0n || sqrtPriceX96 > UINT160_MAX) {
+    throw new RangeError(`uint160 out of range in priceFromSqrtPriceX96: ${sqrtPriceX96}`);
+  }
+  const s = sqrtPriceX96;
+  if (s === 0n) return 0n;
+  if (tokenIsToken0) {
+    if (s <= UINT128_MAX) {
+      const sq = evmUMul(s, s);
+      const w = WAD;
+      const mm = evmMulMod(sq, w, UINT256_MAX);
+      const p0 = evmWrapMul(sq, w);
+      const borrow = mm < p0 ? 1n : 0n;
+      const p1 = evmWrapSub(evmWrapSub(mm, p0), borrow);
+      assert(p1 < 1n << 192n, `case0 high-limb shift overflow: p1=${p1}`);
+      return assertUint256(evmShl(64, p1) | evmShr(192, p0), 'priceFromSqrtPriceX96.case0');
+    } else {
+      const mm = evmMulMod(s, s, UINT256_MAX);
+      const p0 = evmWrapMul(s, s);
+      const borrow = mm < p0 ? 1n : 0n;
+      const p1 = evmWrapSub(evmWrapSub(mm, p0), borrow);
+      assert(p1 < 1n << 128n, `default high-limb shift overflow: p1=${p1}`);
+      const hi = assertUint256(evmShl(128, p1) | evmShr(128, p0), 'priceFromSqrtPriceX96.hi');
+      const prod = evmUMul(hi, WAD); // checked uint256 multiply
+      return assertUint256(evmShr(64, prod), 'priceFromSqrtPriceX96.default');
+    }
+  } else {
+    if (s > UINT128_MAX) return 0n;
+    const sq = evmUMul(s, s);
+    return evmUDiv(Q192_WAD, sq);
+  }
+}
+
+/**
+ * Exact mirror of `SynapseUISchema._readPancakeV3Pool` sqrtPriceX96 range check
+ * (`MIN_SQRT_RATIO <= sqrtPriceX96 <= MAX_SQRT_RATIO`) + `SynapseMathLib.priceFromSqrtPriceX96`.
+ */
+function quoteV3PoolSqrtPriceX96(sqrtPriceX96, tokenIsToken0) {
+  if (typeof sqrtPriceX96 !== 'bigint' || sqrtPriceX96 < 0n || sqrtPriceX96 > UINT160_MAX) {
+    throw new RangeError(`uint160 out of range in quoteV3PoolSqrtPriceX96: ${sqrtPriceX96}`);
+  }
+  if (sqrtPriceX96 < V3_MIN_SQRT_RATIO || sqrtPriceX96 > V3_MAX_SQRT_RATIO) {
+    return { ok: false, priceWei: 0n };
+  }
+  const priceWei = priceFromSqrtPriceX96(sqrtPriceX96, tokenIsToken0);
+  return { ok: priceWei > 0n, priceWei };
+}
+
 // ============================================================================
-// 2. Exact Solidity/Yul Mirror: YulActorCriticBrain.sol (with optional `sar` mode for Suite 2 comparison)
+// 2. Exact Solidity/Yul Mirror: YulActorCriticBrain.sol (with optional `sar` baseline mode)
 // ============================================================================
 
 class YulBrainSimulator {
@@ -321,7 +441,6 @@ class YulBrainSimulator {
     this.w2Anchor = packedJson.w2.map((h) => BigInt(h));
     const cleanB2 = BigInt(packedJson.b2) & B2_BIAS_MASK;
     this.b2Anchor = cleanB2;
-    // Seed epoch=1, lastEvolveBlock=0, lastV=0 in upper bits of _b2 (exact constructor behavior)
     this.b2 = cleanB2 | (1n << 144n);
     this.hPrev = 0n;
     this.xEma = 0n;
@@ -421,20 +540,17 @@ class YulBrainSimulator {
     };
   }
 
-  /** Exact mirror of `YulActorCriticBrain.evolveAndInfer(rawX, rawRewardQ12)` at `blockNumber`. */
   evolveAndInfer(rawXArr, rawRewardQ12, blockNumber) {
     const b2Word = this.b2;
     const lastBlk = (b2Word >> 96n) & MASK_48;
     const rawPacked = pack8Signed(rawXArr);
 
-    // Cooldown fast path: read-only EMA smoothing, 0 SSTOREs
     if (lastBlk !== 0n && blockNumber < lastBlk + MIN_EVOLVE_BLOCKS) {
       const xSafe = this.computeSmoothedFeaturesPure(rawPacked, this.xEma);
       const { policy } = this._forwardStorage(xSafe, this.hPrev);
       return { policy, evolved: false, tdErrorQ12: 0n, xSmoothed: unpack8Signed(xSafe) };
     }
 
-    // Evolving branch
     const xSmoothedWord = this.computeSmoothedFeaturesPure(rawPacked, this.xEma);
     this.xEma = xSmoothedWord | (1n << 128n);
     const reward = clampBig(BigInt(rawRewardQ12), -4096n, 4096n);
@@ -477,7 +593,6 @@ class YulBrainSimulator {
     const curEpoch = (b2Word >> 144n) & MASK_48;
     const kTarget = Number(curEpoch % 5n);
 
-    // Rotating output head weight update using h_{t-1} (hGradWord)
     const w2Old = this.w2[kTarget];
     const w2Anc = this.w2Anchor[kTarget];
     const isActor = kTarget < 4;
@@ -514,7 +629,6 @@ class YulBrainSimulator {
     }
     this.w2[kTarget] = w2New;
 
-    // Output bias update in _b2
     const dbBase = this._divPow2(clippedTd, 7);
     let b2BiasesNew = 0n;
     for (let k = 0; k < 5; k++) {
@@ -598,11 +712,18 @@ class YulBrainSimulator {
 }
 
 // ============================================================================
-// 3. Exact Solidity Mirror: Chamber 3 Iron-Floor Central Bank (NeuroQuantumFlapVaultV2.sol)
+// 3. Exact Solidity Mirror: SynapseFloorCreditBank.sol (Chamber 3 Companion Bank)
 // ============================================================================
 
-class FloorBankSimulator {
-  constructor({ initialReserveBNB, totalSupply, tauBurnBps, ltvMode = 'multiplicative', capDefaultBounty = true }) {
+class FloorCreditBankSimulator {
+  constructor({
+    initialReserveBNB,
+    totalSupply,
+    tauBurnBps,
+    ltvMode = 'multiplicative',
+    capDefaultBounty = true,
+    enforceReserveRatio = true,
+  }) {
     this.initialReserveBNB = initialReserveBNB;
     this.floorReserveBNB = initialReserveBNB;
     this.gasTankWei = 0n;
@@ -610,9 +731,11 @@ class FloorBankSimulator {
     this.deadBalance = 0n;
     this.totalActiveDebtBNB = 0n;
     this.totalLockedCollateral = 0n;
-    this.tauBurnBps = tauBurnBps; // observedBurnTaxBps
+    this.totalDefaultedTokensBurned = 0n;
+    this.tauBurnBps = tauBurnBps;
     this.ltvMode = ltvMode; // 'multiplicative' = floor(9500*(1-tau)) | 'contract_additive' = 10000 - tau - 500
     this.capDefaultBounty = capDefaultBounty;
+    this.enforceReserveRatio = enforceReserveRatio;
     this.nextLoanId = 1;
     this.loans = new Map();
   }
@@ -622,7 +745,7 @@ class FloorBankSimulator {
   }
 
   totalFloorBacking() {
-    return this.floorReserveBNB + this.totalActiveDebtBNB;
+    return evmUAdd(this.floorReserveBNB, this.totalActiveDebtBNB);
   }
 
   provableFloorPrice() {
@@ -634,28 +757,63 @@ class FloorBankSimulator {
   effectiveLtvBps() {
     if (this.tauBurnBps >= 9000n) return 0n;
     if (this.ltvMode === 'contract_additive') {
-      // Exact NeuroQuantumFlapVaultV2.effectiveLtvBps() line 582
       const safeCap = 10_000n - this.tauBurnBps - 500n;
       return safeCap < MAX_LTV_BPS ? safeCap : MAX_LTV_BPS;
     }
-    // Tighter whitepaper / prompt upper stress bound: floor(9500 * (1 - tau_burn))
     return (MAX_LTV_BPS * (10_000n - this.tauBurnBps)) / 10_000n;
   }
 
-  borrowBNB(actualCollateral) {
-    assert(actualCollateral > 0n && actualCollateral <= UINT128_MAX, 'valid collateral');
-    const effCirc = this.effectiveCirculating();
-    assert(
-      effCirc > MIN_CIRCULATING_GUARD && this.totalLockedCollateral + actualCollateral + MIN_CIRCULATING_GUARD <= effCirc,
-      'SupplyFloorGuard',
-    );
-    const floorBefore = this.provableFloorPrice();
-    assert(floorBefore > 0n, 'ZeroFloorPrice');
+  reserveRatioOk() {
+    return this.floorReserveBNB * 10_000n >= this.totalFloorBacking() * MIN_RESERVE_RATIO_BPS;
+  }
 
-    const ltvBps = this.effectiveLtvBps();
-    assert(ltvBps > 0n, 'ExcessiveBurnTax');
-    const grossPrincipal = evmUDiv(evmUMul(evmUMul(actualCollateral, floorBefore), ltvBps), 10_000n * WAD);
-    assert(grossPrincipal > 0n && grossPrincipal <= UINT128_MAX, 'valid grossPrincipal');
+  /**
+   * Exact mirror of `SynapseFloorCreditBank.borrowBNB`:
+   *   - Mode A (`borrowLtvBps === 0n && pqUnlockPubKeyHash !== 0n`): Zero-debt PQ Vault Lock
+   *   - Mode B/C (`borrowLtvBps > 0n`): Debt-bearing loan (standard or PQ-locked)
+   */
+  borrowBNB(actualCollateral, { borrowLtvBps = null, pqUnlockPubKeyHash = 0n, durationSeconds = 30n * 86400n, nowTs = 1_700_000_000n } = {}) {
+    if (actualCollateral <= 0n || actualCollateral > UINT128_MAX) {
+      throw new Error('ZeroCollateralOrOverflow');
+    }
+    const effCirc = this.effectiveCirculating();
+    if (effCirc <= MIN_CIRCULATING_GUARD || this.totalLockedCollateral + actualCollateral + MIN_CIRCULATING_GUARD > effCirc) {
+      throw new Error('SupplyFloorGuard');
+    }
+
+    const reqLtvBps = borrowLtvBps === null ? this.effectiveLtvBps() : BigInt(borrowLtvBps);
+
+    // Mode A: Zero-debt Post-Quantum Vault Lock (0 fee, maturity = type(uint64).max, immune to defaultAndBurn)
+    if (reqLtvBps === 0n) {
+      if (pqUnlockPubKeyHash === 0n) throw new Error('InvalidBorrowLtv');
+      const floorBefore = this.provableFloorPrice();
+      this.totalLockedCollateral = evmUAdd(this.totalLockedCollateral, actualCollateral);
+      const loanId = this.nextLoanId++;
+      this.loans.set(loanId, {
+        id: loanId,
+        collateralTokens: actualCollateral,
+        debtBNB: 0n,
+        openedAt: nowTs,
+        maturity: UINT64_MAX,
+        active: true,
+        pqUnlockPubKeyHash,
+      });
+      const floorAfter = this.provableFloorPrice();
+      assert.equal(floorAfter, floorBefore, 'Zero-debt PQ Vault Lock must preserve floor price exactly');
+      return { loanId, grossPrincipal: 0n, netBnbSent: 0n, floorFeeKept: 0n, gasFeeAdded: 0n, floorBefore, floorAfter };
+    }
+
+    // Mode B/C: Debt-bearing loan
+    const maxLtv = this.effectiveLtvBps();
+    if (maxLtv === 0n) throw new Error('ExcessiveBurnTax');
+    if (reqLtvBps > maxLtv) throw new Error('InvalidBorrowLtv');
+
+    const floorBefore = this.provableFloorPrice();
+    if (floorBefore === 0n) throw new Error('ZeroFloorPrice');
+
+    const grossPrincipal = evmUDiv(evmUMul(evmUMul(actualCollateral, floorBefore), reqLtvBps), 10_000n * WAD);
+    if (grossPrincipal < MIN_DEBT_PRINCIPAL_WEI) throw new Error('LoanBelowMinimum');
+    if (grossPrincipal > UINT128_MAX) throw new Error('AmountOverflow');
 
     const origFee = evmUDiv(evmUMul(grossPrincipal, LOAN_ORIG_FEE_BPS), 10_000n);
     const netBnbSent = evmUSub(grossPrincipal, origFee);
@@ -666,11 +824,18 @@ class FloorBankSimulator {
     const floorFeeKept = evmUSub(origFee, gasFeeAdded);
 
     const totalFloorOutflow = evmUAdd(netBnbSent, gasFeeAdded);
-    assert(totalFloorOutflow <= this.floorReserveBNB, 'InsufficientFloorLiquidity (Theorem 2 violation!)');
+    if (totalFloorOutflow > this.floorReserveBNB) throw new Error('InsufficientFloorLiquidity');
 
-    this.floorReserveBNB = evmUSub(this.floorReserveBNB, totalFloorOutflow);
+    const candReserve = evmUSub(this.floorReserveBNB, totalFloorOutflow);
+    const candDebt = evmUAdd(this.totalActiveDebtBNB, grossPrincipal);
+    const candBacking = evmUAdd(candReserve, candDebt);
+    if (this.enforceReserveRatio && candReserve * 10_000n < candBacking * MIN_RESERVE_RATIO_BPS) {
+      throw new Error('InsufficientFloorLiquidity');
+    }
+
+    this.floorReserveBNB = candReserve;
     this.gasTankWei = evmUAdd(this.gasTankWei, gasFeeAdded);
-    this.totalActiveDebtBNB = evmUAdd(this.totalActiveDebtBNB, grossPrincipal);
+    this.totalActiveDebtBNB = candDebt;
     this.totalLockedCollateral = evmUAdd(this.totalLockedCollateral, actualCollateral);
 
     const loanId = this.nextLoanId++;
@@ -678,7 +843,10 @@ class FloorBankSimulator {
       id: loanId,
       collateralTokens: actualCollateral,
       debtBNB: grossPrincipal,
+      openedAt: nowTs,
+      maturity: nowTs + durationSeconds,
       active: true,
+      pqUnlockPubKeyHash,
     });
 
     const floorAfter = this.provableFloorPrice();
@@ -686,9 +854,43 @@ class FloorBankSimulator {
     return { loanId, grossPrincipal, netBnbSent, floorFeeKept, gasFeeAdded, floorBefore, floorAfter };
   }
 
-  defaultAndBurn(loanId) {
+  repayBNB(loanId, msgValue, nowTs) {
     const l = this.loans.get(loanId);
-    assert(l && l.active, 'LoanNotActive');
+    if (!l || !l.active) throw new Error('LoanNotActive');
+    if (l.pqUnlockPubKeyHash !== 0n) throw new Error('PostQuantumLockActive');
+    if (nowTs > l.maturity) throw new Error('LoanExpired');
+    if (msgValue !== l.debtBNB) throw new Error('ExactRepayRequired');
+
+    l.active = false;
+    this.totalActiveDebtBNB = evmUSub(this.totalActiveDebtBNB, l.debtBNB);
+    this.totalLockedCollateral = evmUSub(this.totalLockedCollateral, l.collateralTokens);
+    this.floorReserveBNB = evmUAdd(this.floorReserveBNB, l.debtBNB);
+    return { collateralReturned: l.collateralTokens, debtRepaid: l.debtBNB };
+  }
+
+  repayBNBPQ(loanId, msgValue, pubKeyHash, pqSigValid, nowTs) {
+    const l = this.loans.get(loanId);
+    if (!l || !l.active) throw new Error('LoanNotActive');
+    if (l.pqUnlockPubKeyHash === 0n) throw new Error('PostQuantumLockNotActive');
+    if (l.debtBNB > 0n && nowTs > l.maturity) throw new Error('LoanExpired');
+    if (msgValue !== l.debtBNB) throw new Error('ExactRepayRequired');
+    if (pubKeyHash !== l.pqUnlockPubKeyHash) throw new Error('PubKeyHashMismatch');
+    if (!pqSigValid) throw new Error('InvalidPQSignature');
+
+    l.active = false;
+    if (l.debtBNB > 0n) {
+      this.totalActiveDebtBNB = evmUSub(this.totalActiveDebtBNB, l.debtBNB);
+      this.floorReserveBNB = evmUAdd(this.floorReserveBNB, l.debtBNB);
+    }
+    this.totalLockedCollateral = evmUSub(this.totalLockedCollateral, l.collateralTokens);
+    return { collateralReturned: l.collateralTokens, debtRepaid: l.debtBNB };
+  }
+
+  defaultAndBurn(loanId, nowTs = null) {
+    const l = this.loans.get(loanId);
+    if (!l || !l.active) throw new Error('LoanNotActive');
+    if (l.debtBNB === 0n) throw new Error('ZeroDebtVaultCannotDefault');
+    if (nowTs !== null && nowTs <= l.maturity) throw new Error('LoanNotExpired');
 
     const debt = l.debtBNB;
     const col = l.collateralTokens;
@@ -700,9 +902,9 @@ class FloorBankSimulator {
     this.totalActiveDebtBNB = evmUSub(this.totalActiveDebtBNB, debt);
     this.totalLockedCollateral = evmUSub(this.totalLockedCollateral, col);
 
-    // Burn with transfer-to-DEAD tax tau_burn: net burned = floor(col * (10000 - tauBurnBps) / 10000)
     const burnedDead = evmUDiv(evmUMul(col, 10_000n - this.tauBurnBps), 10_000n);
     this.deadBalance = evmUAdd(this.deadBalance, burnedDead);
+    this.totalDefaultedTokensBurned = evmUAdd(this.totalDefaultedTokensBurned, burnedDead);
 
     const impliedVal = evmUDiv(evmUMul(burnedDead, floorBefore), WAD);
     let callerBountyWei = 0n;
@@ -717,8 +919,10 @@ class FloorBankSimulator {
       }
       const effAfter = this.effectiveCirculating();
       if (effAfter > 0n && callerBountyWei > 0n) {
-        const candFloor = evmUDiv(evmUMul(this.floorReserveBNB - callerBountyWei + this.totalActiveDebtBNB, WAD), effAfter);
-        if (candFloor < floorBefore) {
+        const candReserve = this.floorReserveBNB - callerBountyWei;
+        const candBacking = candReserve + this.totalActiveDebtBNB;
+        const candFloor = evmUDiv(evmUMul(candBacking, WAD), effAfter);
+        if (candFloor < floorBefore || (this.enforceReserveRatio && candReserve * 10_000n < candBacking * MIN_RESERVE_RATIO_BPS)) {
           callerBountyWei = 0n;
         }
       }
@@ -729,8 +933,8 @@ class FloorBankSimulator {
     }
 
     const floorAfter = this.provableFloorPrice();
-    const freeAfter = this.floorReserveBNB;
-    const circAfter = this.effectiveCirculating();
+    if (floorAfter < floorBefore) throw new Error('FloorMonotonicityViolation');
+    if (this.enforceReserveRatio && !this.reserveRatioOk()) throw new Error('ReserveRatioViolation');
 
     return {
       burnedDead,
@@ -739,11 +943,131 @@ class FloorBankSimulator {
       floorBefore,
       floorAfter,
       freeBefore,
-      freeAfter,
+      freeAfter: this.floorReserveBNB,
       circBefore,
-      circAfter,
+      circAfter: this.effectiveCirculating(),
     };
   }
+}
+
+// ============================================================================
+// 4. Exact Solidity Mirror: Two-Stage Cross-Block Geometric EMA Oracle (V3 vs V2)
+// ============================================================================
+
+/** Exact BigInt mirror of `SynapseUISchema.computeOracleStep` / `NeuroQuantumFlapVaultV3._updatePriceOracle`. */
+function updateOracleV3(state, spot, blockNumber) {
+  assertUint256(spot, 'oracleV3.spot');
+  assertUint256(blockNumber, 'oracleV3.blockNumber');
+
+  if (spot === 0n) return { ...state, updated: false, fastCatchupTriggered: false, stage2StepsUsed: 0 };
+  if (state.emaPriceWei === 0n) {
+    return {
+      emaPriceWei: spot,
+      emaObsSpotWei: 0n,
+      prevSpotPriceWei: spot,
+      ewmaVolQ12: state.ewmaVolQ12 ?? 0n,
+      sellShockEmaQ12: state.sellShockEmaQ12 ?? 0n,
+      lastOracleBlock: blockNumber,
+      emaObsBlock: 0n,
+      updated: true,
+      fastCatchupTriggered: false,
+      stage2StepsUsed: 0,
+    };
+  }
+  if (blockNumber <= state.lastOracleBlock) {
+    return { ...state, updated: false, fastCatchupTriggered: false, stage2StepsUsed: 0 };
+  }
+
+  const curEma = state.emaPriceWei;
+  const stepDev = signedRelDevQ12(spot, curEma);
+  const absDev = absBig(stepDev);
+  const newVol = ((state.ewmaVolQ12 ?? 0n) * 3n + absDev) / 4n;
+  let newShock;
+  if (stepDev < 0n) {
+    let shock = (absDev * 3n) / 2n;
+    if (shock > 4096n) shock = 4096n;
+    newShock = ((state.sellShockEmaQ12 ?? 0n) + shock * 3n) / 4n;
+  } else {
+    newShock = ((state.sellShockEmaQ12 ?? 0n) * 3n) / 4n;
+  }
+
+  const maxUp = evmUDiv(evmUMul(curEma, 12_000n), 10_000n);
+  const maxDown = evmUDiv(evmUMul(curEma, 8000n), 10_000n);
+  const clampedSpot = spot > maxUp ? maxUp : spot < maxDown ? maxDown : spot;
+  let nextEma = evmUDiv(evmUAdd(evmUMul(curEma, 3n), clampedSpot), 4n);
+
+  let emaObsSpotWei = state.emaObsSpotWei ?? 0n;
+  let emaObsBlock = state.emaObsBlock ?? 0n;
+  let fastCatchupTriggered = false;
+  let stage2StepsUsed = 0;
+
+  const absDiff = spot > curEma ? spot - curEma : curEma - spot;
+  if (absDiff >= curEma || evmUMul(absDiff, 10_000n) >= evmUMul(curEma, 1000n)) {
+    const up = spot > curEma;
+    const fresh = emaObsBlock !== 0n && blockNumber <= emaObsBlock + MAX_OBS_AGE_BLOCKS;
+    const sameDir = fresh && (up ? emaObsSpotWei > curEma : emaObsSpotWei < curEma);
+    if (!sameDir) {
+      emaObsSpotWei = spot;
+      emaObsBlock = blockNumber;
+    } else if (blockNumber >= emaObsBlock + MIN_CONFIRM_BLOCKS) {
+      fastCatchupTriggered = true;
+      const confirmedTarget = up
+        ? spot < emaObsSpotWei
+          ? spot
+          : emaObsSpotWei
+        : spot > emaObsSpotWei
+          ? spot
+          : emaObsSpotWei;
+      let stepEma = curEma;
+      const mult = up ? 10_500n : 9500n;
+      for (let s = 0n; s < MAX_STAGE2_STEPS; s++) {
+        stage2StepsUsed++;
+        let stepped = evmUDiv(evmUMul(stepEma, mult), 10_000n);
+        if (up && stepped <= stepEma) stepped = stepEma + 1n;
+        if (up ? stepped >= confirmedTarget : stepped <= confirmedTarget) {
+          stepEma = confirmedTarget;
+          break;
+        }
+        stepEma = stepped;
+      }
+      nextEma = stepEma;
+      emaObsSpotWei = 0n;
+      emaObsBlock = 0n;
+    }
+  } else if (emaObsBlock !== 0n) {
+    emaObsBlock = 0n;
+    emaObsSpotWei = 0n;
+  }
+
+  return {
+    emaPriceWei: nextEma,
+    emaObsSpotWei,
+    prevSpotPriceWei: spot,
+    ewmaVolQ12: newVol,
+    sellShockEmaQ12: newShock,
+    lastOracleBlock: blockNumber,
+    emaObsBlock,
+    updated: true,
+    fastCatchupTriggered,
+    stage2StepsUsed,
+  };
+}
+
+/** Legacy V2 single-step clamped EMA strictly for convergence-latency comparison in Suite 7. */
+function updateOracleV2Legacy(state, spot, blockNumber) {
+  if (spot === 0n) return { ...state, updated: false };
+  if (state.emaPriceWei === 0n) {
+    return { emaPriceWei: spot, lastOracleBlock: blockNumber, updated: true };
+  }
+  if (blockNumber <= state.lastOracleBlock) {
+    return { ...state, updated: false };
+  }
+  const curEma = state.emaPriceWei;
+  const maxUp = evmUDiv(evmUMul(curEma, 12_000n), 10_000n);
+  const maxDown = evmUDiv(evmUMul(curEma, 8000n), 10_000n);
+  const clampedSpot = spot > maxUp ? maxUp : spot < maxDown ? maxDown : spot;
+  const nextEma = evmUDiv(evmUAdd(evmUMul(curEma, 3n), clampedSpot), 4n);
+  return { emaPriceWei: nextEma, lastOracleBlock: blockNumber, updated: true };
 }
 
 // ============================================================================
@@ -753,7 +1077,6 @@ function runSuite1_Pade44(rng) {
   console.log('\n[Suite 1] Padé [4/4] expNegWad Global Monotonicity & Error Bound...');
   let checks = 0;
 
-  // 1A. Exhaustive verification of ALL 59 k*ln(2) seams (plus cutoff seam k=60)
   let seamInversions = 0;
   let minSeamGapWei = UINT256_MAX;
   let k1Left = 0n;
@@ -779,20 +1102,17 @@ function runSuite1_Pade44(rng) {
   }
   assert.equal(k1Right, 500_000_000_000_000_000n, 'expNegWad(LN2_WAD) must equal 0.5e18 exactly');
 
-  // Contrast with legacy Padé [3/3] at k=1 seam (which inverted upward!)
   const leg33Left = legacyPade33ExpNegWad(LN2_WAD - 1n);
   const leg33Right = legacyPade33ExpNegWad(LN2_WAD);
-  const legacy33SeamDelta = leg33Left - leg33Right; // negative -> upward jump!
-  assert(legacy33SeamDelta < 0n, 'Legacy Padé [3/3] must exhibit known upward seam inversion');
+  const legacy33SeamDelta = leg33Left - leg33Right;
+  assert(legacy33SeamDelta < 0n, 'Legacy Padé [3/3] must exhibit upward seam inversion');
 
-  // 1B. Analytical worst-case Padé [4/4] kernel error at r = LN2_WAD - 1 (exact peak of +r^9 / 25,401,600)
   const peakExactE40 = expNegExactE40(LN2_WAD - 1n);
   const peakApproxE40 = k1Left * 10n ** 22n;
   const peakRelErrScaled = (absBig(peakApproxE40 - peakExactE40) * 10n ** 18n) / peakExactE40;
   const peakRelErr = Number(peakRelErrScaled) / 1e18;
   assert(peakRelErr < 1.5e-9, `Peak Padé [4/4] rel error ${peakRelErr} >= 1.5e-9`);
 
-  // 1C. 12,000 stratified random samples across [0, 60*LN2_WAD)
   const SAMPLE_COUNT = 12_000;
   const maxDomain = 60n * LN2_WAD;
   let sampleInversions = 0;
@@ -804,13 +1124,10 @@ function runSuite1_Pade44(rng) {
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     let x;
     if (i < 4000) {
-      // Dense coverage of primary octave [0, LN2_WAD)
       x = rng.nextBigIntBelow(LN2_WAD);
     } else if (i < 8000) {
-      // Operational decay domain [0, 25*LN2_WAD) where e^-x >= 3e-8
       x = rng.nextBigIntBelow(25n * LN2_WAD);
     } else {
-      // Full domain [0, 60*LN2_WAD)
       x = rng.nextBigIntBelow(maxDomain);
     }
 
@@ -820,29 +1137,24 @@ function runSuite1_Pade44(rng) {
     assert(y >= yNext, `1-wei monotonicity violation at x=${x}: ${y} < ${yNext}`);
     checks++;
 
-    // Exact 40-digit ground truth
     const exactE40 = expNegExactE40(x);
     const approxE40 = y * 10n ** 22n;
     const absErrE40 = absBig(approxE40 - exactE40);
 
-    // Global absolute error in [0, 1] units
     const absErr = Number(absErrE40 / 10n ** 22n) / 1e18 + Number(absErrE40 % 10n ** 22n) / 1e40;
     if (absErr > maxGlobalAbsErr) maxGlobalAbsErr = absErr;
 
-    // Padé kernel relative error on r = x mod LN2_WAD (before >> k truncation)
     const k = x / LN2_WAD;
     if (k === 0n && exactE40 > 0n) {
       const rel = Number((absErrE40 * 10n ** 18n) / exactE40) / 1e18;
       if (rel > maxPadeKernelRelErr) maxPadeKernelRelErr = rel;
     }
 
-    // Raw relative error on operational domain k <= 24 (where 1-wei shift truncation < 1.7e-11)
     if (k <= 24n && exactE40 > 0n) {
       const rel = Number((absErrE40 * 10n ** 18n) / exactE40) / 1e18;
       if (rel > maxOperationalRelErrK0To24) maxOperationalRelErrK0To24 = rel;
     }
 
-    // Quantization-adjusted relative error over full [0, 60*LN2): excess error beyond unavoidable <=1 wei right-shift floor
     const oneWeiE40 = 10n ** 22n;
     const excessE40 = absErrE40 > oneWeiE40 ? absErrE40 - oneWeiE40 : 0n;
     if (exactE40 > 0n && excessE40 > 0n) {
@@ -852,14 +1164,13 @@ function runSuite1_Pade44(rng) {
     checks++;
   }
 
-  assert.equal(seamInversions, 0, 'Zero seam inversions required');
-  assert.equal(sampleInversions, 0, 'Zero 1-wei sample inversions required');
-  assert(maxPadeKernelRelErr < 1.5e-9, `Padé kernel rel error ${maxPadeKernelRelErr} >= 1.5e-9`);
-  assert(maxOperationalRelErrK0To24 < 1.5e-9, `Operational (k<=24) rel error ${maxOperationalRelErrK0To24} >= 1.5e-9`);
-  assert(maxGlobalAbsErr < 1.5e-9, `Global abs error ${maxGlobalAbsErr} >= 1.5e-9`);
-  assert(maxQuantAdjustedRelErr < 1.5e-9, `Quant-adjusted full-domain rel error ${maxQuantAdjustedRelErr} >= 1.5e-9`);
+  assert.equal(seamInversions, 0);
+  assert.equal(sampleInversions, 0);
+  assert(maxPadeKernelRelErr < 1.5e-9);
+  assert(maxOperationalRelErrK0To24 < 1.5e-9);
+  assert(maxGlobalAbsErr < 1.5e-9);
+  assert(maxQuantAdjustedRelErr < 1.5e-9);
 
-  // 1D. Extreme boundaries: zero overflow, zero revert
   const boundaryInputs = [
     ['x=0', 0n],
     ['x=1', 1n],
@@ -886,13 +1197,13 @@ function runSuite1_Pade44(rng) {
   assert.equal(expNegWad(UINT256_MAX), 0n);
 
   console.log(
-    `  [PASS] 59 seams + cutoff: 0 inversions | 12,000 samples: 0 inversions | peakRelErr=${maxPadeKernelRelErr.toExponential(4)} (< 1.5e-9) | opRelErr(k<=24)=${maxOperationalRelErrK0To24.toExponential(4)} | globalAbsErr=${maxGlobalAbsErr.toExponential(4)} | x=2^256-1 -> 0 (0 overflow)`,
+    `  [PASS] 60 seams: 0 inversions | 12,000 samples: 0 inversions | peakRelErr=${maxPadeKernelRelErr.toExponential(4)} (< 1.5e-9) | x=2^256-1 -> 0 (0 overflow)`,
   );
 
   return {
     pass: true,
     checksExecuted: checks,
-    seamsTested: 59,
+    seamsTested: 60,
     cutoffSeamTested: 60,
     seamInversions,
     k1SeamLeftWad: k1Left.toString(),
@@ -919,7 +1230,6 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
   console.log('\n[Suite 2] Odd-Symmetric sdiv vs sar (20,000 rounds) + 5,000-Epoch Actor Anti-Saturation...');
   let checks = 0;
 
-  // 2A. Direct 20,000-round zero-mean symmetric noise Monte Carlo across all 3 Yul shift scales
   const MC_ROUNDS = 20_000;
   let oddSymmetryViolations = 0;
 
@@ -931,38 +1241,33 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
     let diffSqSum = 0;
     let pairedSarSum = 0n;
     let pairedSdivSum = 0n;
-
-    // Also measure quiet-market sub-LSB noise v in [-(divisor-1), +(divisor-1)] where |v| < 2^p
     let subLsbSarSum = 0n;
     let subLsbSdivSum = 0n;
     let subLsbSarSqSum = 0;
 
     for (let t = 0; t < MC_ROUNDS; t++) {
-      // Exact zero-mean symmetric integer noise in [-noiseHalfRange, +noiseHalfRange]
       const v = rng.nextRangeBig(-noiseHalfRange, noiseHalfRange);
       const sPos = evmSdiv(v, divisor);
       const sNeg = evmSdiv(-v, divisor);
       if (sPos + sNeg !== 0n) oddSymmetryViolations++;
-      assert.equal(sPos + sNeg, 0n, `sdiv odd-symmetry violated at v=${v}`);
+      assert.equal(sPos + sNeg, 0n);
 
       const aPos = evmSar(shiftBits, v);
       const aNeg = evmSar(shiftBits, -v);
 
       sarSum += aPos;
       sdivSum += sPos;
-      const diff = aPos - sPos; // pointwise rounding bias: -1 whenever v < 0 and 2^p ∤ v, else 0
+      const diff = aPos - sPos;
       diffSum += diff;
       diffSqSum += Number(diff) * Number(diff);
 
-      // Antithetic pair (+v and -v) isolates exact deterministic rounding bias from sampling variance
       pairedSarSum += aPos + aNeg;
       pairedSdivSum += sPos + sNeg;
 
-      // Sub-LSB symmetric noise (quiet regime |v| < divisor)
       const qv = rng.nextRangeBig(-(divisor - 1n), divisor - 1n);
       const qa = evmSar(shiftBits, qv);
       const qs = evmSdiv(qv, divisor);
-      assert.equal(qs, 0n, 'Sub-LSB sdiv must be identically 0');
+      assert.equal(qs, 0n);
       subLsbSarSum += qa;
       subLsbSdivSum += qs;
       subLsbSarSqSum += Number(qa) * Number(qa);
@@ -979,13 +1284,12 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
     const subLsbSarStd = Math.sqrt(Math.max(1e-12, subLsbSarSqSum / MC_ROUNDS - subLsbSarMean * subLsbSarMean));
     const subLsbSarZ = subLsbSarMean / (subLsbSarStd / Math.sqrt(MC_ROUNDS));
 
-    // Prove deterministic SAR negative bias ≈ -0.5/round (z < -100 sigma!) and exact zero SDIV bias
-    assert(diffMean < -0.45 && diffMean > -0.55, `Expected pointwise SAR-SDIV bias ~ -0.5, got ${diffMean}`);
-    assert(pointwiseBiasZ < -100, `Expected overwhelming SAR bias significance (z < -100), got ${pointwiseBiasZ}`);
-    assert(subLsbSarMean < -0.45 && subLsbSarMean > -0.55, `Expected sub-LSB SAR drift ~ -0.5, got ${subLsbSarMean}`);
-    assert.equal(subLsbSdivSum, 0n, 'Sub-LSB SDIV cumulative drift MUST be identically 0');
-    assert(pairedSarSum < -BigInt(MC_ROUNDS) / 2n, `Expected large paired SAR bias, got ${pairedSarSum}`);
-    assert.equal(pairedSdivSum, 0n, 'Antithetic paired SDIV bias MUST be identically 0');
+    assert(diffMean < -0.45 && diffMean > -0.55);
+    assert(pointwiseBiasZ < -100);
+    assert(subLsbSarMean < -0.45 && subLsbSarMean > -0.55);
+    assert.equal(subLsbSdivSum, 0n);
+    assert(pairedSarSum < -BigInt(MC_ROUNDS) / 2n);
+    assert.equal(pairedSdivSum, 0n);
 
     return {
       shiftBits,
@@ -1006,15 +1310,11 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
     };
   }
 
-  const walkDiv65536 = runShiftBiasExperiment(16, 1024n * 8192n); // TD(0) weight gradient scale
-  const walkDiv4096 = runShiftBiasExperiment(12, 4096n * 8192n); // Layer 1/2 MAC scale
-  const walkDiv128 = runShiftBiasExperiment(7, 1024n); // Output bias update scale
+  const walkDiv65536 = runShiftBiasExperiment(16, 1024n * 8192n);
+  const walkDiv4096 = runShiftBiasExperiment(12, 4096n * 8192n);
+  const walkDiv128 = runShiftBiasExperiment(7, 1024n);
   assert.equal(oddSymmetryViolations, 0);
 
-  // 2B. Full 20,000-epoch YulActorCriticBrain comparison (`sar` vs `sdiv`) under zero-mean symmetric rewards
-  // Under E[R_t]=0, true Bellman fixed point is V*(s)=0.
-  // Test BOTH Gen-1 weights (initCriticBias=+1964 -> sdiv converges cleanly near 0, sar collapses past -2000)
-  // AND zero-centered Critic (initCriticBias=0, w2[4]=0 -> sdiv stays unbiased near 0, sar collapses deeply negative)!
   const brainSar = new YulBrainSimulator(initialWeightsPacked, { useLegacySar: true });
   const brainSdiv = new YulBrainSimulator(initialWeightsPacked, { useLegacySar: false });
   const initCriticBias = signextend16(brainSdiv.b2 >> 64n);
@@ -1034,7 +1334,6 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
   let sumZeroVSdiv = 0n;
   const BURN_IN = 2000;
   for (let t = 0; t < MC_ROUNDS; t++) {
-    // Symmetric zero-mean noise tensor and zero-mean reward
     const rawX = new Array(8);
     for (let i = 0; i < 8; i++) rawX[i] = rng.nextRangeBig(-1024n, 1024n);
     const rew = rng.nextRangeBig(-1024n, 1024n);
@@ -1061,14 +1360,11 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
   const finalZeroCriticBiasSar = Number(signextend16(zeroBrainSar.b2 >> 64n));
   const finalZeroCriticBiasSdiv = Number(signextend16(zeroBrainSdiv.b2 >> 64n));
 
-  // Under E[R]=0 (true V*=0): legacy SAR converges to analytical biased equilibrium V* ≈ -688 Q12 (-16.8% of Q12!),
-  // while odd-symmetric SDIV converges unbiased to V* ≈ 0!
-  assert(meanVSar < -500, `Expected legacy SAR Critic steady-state V collapse (< -500), got ${meanVSar}`);
-  assert(Math.abs(meanVSdiv) < 150, `Expected SDIV Critic steady-state V unbiased near 0 (|V|<150), got ${meanVSdiv}`);
-  assert(meanZeroVSar < -500, `Expected zero-init SAR Critic V collapse (< -500), got ${meanZeroVSar}`);
-  assert(Math.abs(meanZeroVSdiv) < 150, `Expected zero-init SDIV Critic V near 0 (|V|<150), got ${meanZeroVSdiv}`);
+  assert(meanVSar < -500);
+  assert(Math.abs(meanVSdiv) < 150);
+  assert(meanZeroVSar < -500);
+  assert(Math.abs(meanZeroVSdiv) < 150);
 
-  // 2C. 5,000 consecutive full-max positive reward (+4096) stress test on Actor trust-region & slippage ceiling
   const STRESS_EPOCHS = 5000;
   let globalMaxActorWeightDrift = 0n;
   let globalMaxActorBiasDrift = 0n;
@@ -1097,7 +1393,7 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
           : CANONICAL_SCENARIOS[regimeName];
       const jitteredX = baseX.map((v) => clampBig(v + rng.nextRangeBig(-128n, 128n), -4096n, 4096n));
       const { policy, evolved } = brain.evolveAndInfer(jitteredX, rewardValQ12, blockNum);
-      assert.equal(evolved, true, 'Every stress epoch must evolve');
+      assert.equal(evolved, true);
 
       const wDrift = brain.maxActorWeightDrift();
       const bDrift = brain.maxActorBiasDrift();
@@ -1106,8 +1402,8 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
       if (wDrift > globalMaxActorWeightDrift) globalMaxActorWeightDrift = wDrift;
       if (bDrift > globalMaxActorBiasDrift) globalMaxActorBiasDrift = bDrift;
 
-      assert(wDrift <= MAX_ACTOR_DRIFT, `Actor weight drift ${wDrift} > ${MAX_ACTOR_DRIFT}`);
-      assert(bDrift <= MAX_ACTOR_BIAS_DRIFT, `Actor bias drift ${bDrift} > ${MAX_ACTOR_BIAS_DRIFT}`);
+      assert(wDrift <= MAX_ACTOR_DRIFT);
+      assert(bDrift <= MAX_ACTOR_BIAS_DRIFT);
 
       const boundsOk =
         policy.burnSplitBps >= 5000 &&
@@ -1119,13 +1415,8 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
         policy.antiMevMaxSlippageBps >= 100 &&
         policy.antiMevMaxSlippageBps <= 1200;
       if (!boundsOk) constitutionalViolations++;
-      assert(boundsOk, `Constitutional bound violation at epoch ${ep}: ${JSON.stringify(policy)}`);
-
-      // Slippage MUST NEVER saturate to 1200 bps (12%) ceiling!
-      assert(
-        policy.antiMevMaxSlippageBps < 1200,
-        `Slippage saturated to 12% ceiling in ${regimeName} at epoch ${ep}: ${policy.antiMevMaxSlippageBps}`,
-      );
+      assert(boundsOk);
+      assert(policy.antiMevMaxSlippageBps < 1200);
 
       if (policy.antiMevMaxSlippageBps < minSlip) minSlip = policy.antiMevMaxSlippageBps;
       if (policy.antiMevMaxSlippageBps > maxSlip) maxSlip = policy.antiMevMaxSlippageBps;
@@ -1133,11 +1424,10 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
       checks++;
     }
 
-    // Also evaluate all 4 canonical regimes after the 5,000-epoch hammer
     const postHammerCanonical = {};
     for (const sName of scenarioNames) {
       const p = brain.infer(CANONICAL_SCENARIOS[sName]);
-      assert(p.antiMevMaxSlippageBps < 1200, `Post-hammer ${sName} slippage hit 1200 bps!`);
+      assert(p.antiMevMaxSlippageBps < 1200);
       postHammerCanonical[sName] = p;
     }
 
@@ -1164,16 +1454,15 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
   for (const reg of ['mixed_realistic', 'bull', 'crash', 'mev', 'dry']) {
     posHammerResults[reg] = runRewardHammer(reg, 4096n);
   }
-  // Adversarial negative-reward (-4096) worst-case stress trying to push slippage UP on crash regime
   const negHammerCrash = runRewardHammer('crash', -4096n);
 
   const maxObservedPosSlippageBps = Math.max(...Object.values(posHammerResults).map((r) => r.slippageBps.max));
-  assert(maxObservedPosSlippageBps < 1200, 'Positive reward hammer must never reach 1200 bps');
-  assert(negHammerCrash.slippageBps.max < 1200, 'Even adversarial -4096 hammer must never reach 1200 bps');
+  assert(maxObservedPosSlippageBps < 1200);
+  assert(negHammerCrash.slippageBps.max < 1200);
   assert.equal(constitutionalViolations, 0);
 
   console.log(
-    `  [PASS] 20k MC: SAR-SDIV bias=${walkDiv65536.pointwiseSarMinusSdivMeanPerRound}/rd (z=${walkDiv65536.pointwiseSarBiasZScore}) | quiet sub-LSB SAR=${walkDiv65536.subLsbQuietNoise_sarCumulativeDrift} vs SDIV=0 | full-brain V*: SAR=${meanVSar.toFixed(1)} vs SDIV=${meanVSdiv.toFixed(1)} | 5k +4096 hammer: maxActorDrift=${globalMaxActorWeightDrift}<=256, maxBiasDrift=${globalMaxActorBiasDrift}<=192, maxSlip=${maxObservedPosSlippageBps}bps (<1200bps), neg4096MaxSlip=${negHammerCrash.slippageBps.max}bps (<1200bps)`,
+    `  [PASS] 20k MC: SAR-SDIV bias=${walkDiv65536.pointwiseSarMinusSdivMeanPerRound}/rd (z=${walkDiv65536.pointwiseSarBiasZScore}) | full-brain V*: SAR=${meanVSar.toFixed(1)} vs SDIV=${meanVSdiv.toFixed(1)} | 5k +4096 hammer: maxActorDrift=${globalMaxActorWeightDrift}<=256, maxSlip=${maxObservedPosSlippageBps}bps (<1200bps)`,
   );
 
   return {
@@ -1215,10 +1504,10 @@ function runSuite2_SdivAndAntiSaturation(rng, initialWeightsPacked) {
 }
 
 // ============================================================================
-// SUITE 3: 100% Bank-Run & Default Zero-Bad-Debt Conservation (1,000 Scenarios)
+// SUITE 3: 100% Bank-Run & Default Conservation (1,600 Scenarios, SynapseFloorCreditBank)
 // ============================================================================
 function runSuite3_BankRunConservation(rng) {
-  console.log('\n[Suite 3] 100% Bank-Run & Default Conservation (1,000 scenarios, tau_burn in {0..10%})...');
+  console.log('\n[Suite 3] 100% Bank-Run & Default Conservation (1,600 scenarios, SynapseFloorCreditBank)...');
   const TAU_LEVELS_BPS = [0n, 100n, 300n, 500n, 800n, 1000n];
   const DEFAULT_RATIOS_PCT = [10, 50, 99, 100];
   const SCENARIOS_PRIMARY = 1000;
@@ -1232,6 +1521,7 @@ function runSuite3_BankRunConservation(rng) {
     let shortfallEvents = 0;
     let floorViolations = 0;
     let freePerCircViolations = 0;
+    let reserveRatioViolations = 0;
     let zeroDebtViolations = 0;
     let residualReserveViolations = 0;
     let minResidualReservePct100 = Infinity;
@@ -1258,24 +1548,23 @@ function runSuite3_BankRunConservation(rng) {
       const tauBps = TAU_LEVELS_BPS[s % TAU_LEVELS_BPS.length];
       const defPct = DEFAULT_RATIOS_PCT[Math.floor(s / TAU_LEVELS_BPS.length) % DEFAULT_RATIOS_PCT.length];
 
-      // Realistic BSC Flap vault reserves (20 BNB .. 500 BNB) & circulating supply (10M .. 1B tokens, 18 dec)
       const initialReserveBNB = rng.nextRangeBig(20n * WAD, 500n * WAD);
       const supplyWholeTokens = rng.nextRangeBig(10_000_000n, 1_000_000_000n);
       const totalSupply = supplyWholeTokens * WAD;
       const numBatches = rng.nextInt(4, 24);
 
-      const bank = new FloorBankSimulator({
+      const bank = new FloorCreditBankSimulator({
         initialReserveBNB,
         totalSupply,
         tauBurnBps: tauBps,
         ltvMode,
         capDefaultBounty: true,
+        enforceReserveRatio: true,
       });
 
       const initialFloorPrice = bank.provableFloorPrice();
-      const borrowableSupply = totalSupply - MIN_CIRCULATING_GUARD; // 100% of legally borrowable supply
+      const borrowableSupply = totalSupply - MIN_CIRCULATING_GUARD;
 
-      // Partition 100% of borrowable supply into `numBatches` random tranches
       const weights = Array.from({ length: numBatches }, () => rng.nextRangeBig(10n, 1000n));
       const weightSum = weights.reduce((a, b) => a + b, 0n);
       const loanIds = [];
@@ -1292,16 +1581,17 @@ function runSuite3_BankRunConservation(rng) {
         const res = bank.borrowBNB(col);
         loanIds.push(res.loanId);
         totalLoansOpened++;
-        if (bank.floorReserveBNB < 0n) shortfallEvents++;
-        assert(bank.floorReserveBNB > 0n, 'floorReserveBNB must remain strictly positive during 100% borrow');
+        if (bank.floorReserveBNB <= 0n) shortfallEvents++;
+        if (!bank.reserveRatioOk()) reserveRatioViolations++;
+        assert(bank.floorReserveBNB > 0n);
+        assert(bank.reserveRatioOk(), 'MIN_RESERVE_RATIO_BPS (5%) violated on borrow');
 
         const freeRatioPct = Number((bank.floorReserveBNB * 100_000n) / bank.totalFloorBacking()) / 1000;
         if (freeRatioPct < minFreeToBackingRatioPct) minFreeToBackingRatioPct = freeRatioPct;
-        checks++;
+        checks += 2;
       }
-      assert.equal(allocated, borrowableSupply, 'Must borrow 100% of borrowable supply');
+      assert.equal(allocated, borrowableSupply);
 
-      // Shuffle loanIds deterministically for random default order
       for (let i = loanIds.length - 1; i > 0; i--) {
         const j = rng.nextInt(0, i);
         const tmp = loanIds[i];
@@ -1324,30 +1614,28 @@ function runSuite3_BankRunConservation(rng) {
         totalDefaultsProcessed++;
         bucket.defaultsProcessed++;
 
-        // Assertion 1: floorReserveBNB >= 0 (zero shortfall, zero bad debt)
-        if (bank.floorReserveBNB < 0n) shortfallEvents++;
-        assert(bank.floorReserveBNB > 0n, 'Zero-bad-debt invariant violated');
+        if (bank.floorReserveBNB <= 0n) shortfallEvents++;
+        assert(bank.floorReserveBNB > 0n);
 
-        // Assertion 2: P_floor_after >= P_floor_before (strictly non-decreasing; strict > when burnedDead > 0)
         if (out.floorAfter < out.floorBefore) floorViolations++;
-        assert(out.floorAfter >= out.floorBefore, `Floor dropped: ${out.floorBefore} -> ${out.floorAfter}`);
+        assert(out.floorAfter >= out.floorBefore);
 
-        // Assertion 3: Remaining holders' B_free / S_circ STRICTLY increases (exact cross-multiplication!)
-        // freeAfter / circAfter > freeBefore / circBefore  <=>  freeAfter * circBefore > freeBefore * circAfter
+        if (!bank.reserveRatioOk()) reserveRatioViolations++;
+        assert(bank.reserveRatioOk(), 'MIN_RESERVE_RATIO_BPS (5%) violated on default');
+
         const lhs = out.freeAfter * out.circBefore;
         const rhs = out.freeBefore * out.circAfter;
         if (lhs <= rhs) freePerCircViolations++;
-        assert(lhs > rhs, `B_free/S_circ did not strictly rise on default ${d} of scenario ${s}`);
+        assert(lhs > rhs);
 
-        checks += 3;
+        checks += 4;
       }
 
-      // Assertion 4: On 100% default -> D == 0 AND floorReserveBNB >= 4.5% of initial reserve
       if (defPct === 100) {
         bucket.full100DefaultScenarios++;
         if (bank.totalActiveDebtBNB !== 0n) zeroDebtViolations++;
-        assert.equal(bank.totalActiveDebtBNB, 0n, '100% default MUST yield D == 0');
-        assert.equal(bank.totalLockedCollateral, 0n, '100% default MUST yield C_total == 0');
+        assert.equal(bank.totalActiveDebtBNB, 0n);
+        assert.equal(bank.totalLockedCollateral, 0n);
 
         const residualPct = Number((bank.floorReserveBNB * 100_000n) / initialReserveBNB) / 1000;
         if (residualPct < minResidualReservePct100) minResidualReservePct100 = residualPct;
@@ -1363,12 +1651,8 @@ function runSuite3_BankRunConservation(rng) {
           bucket.minFloorMultipleOn100PctDefault = floorMult;
         }
 
-        // Exact BigInt check: floorReserveBNB / initialReserveBNB >= 45 / 1000 (4.5%)
         if (bank.floorReserveBNB * 1000n < initialReserveBNB * 45n) residualReserveViolations++;
-        assert(
-          bank.floorReserveBNB * 1000n >= initialReserveBNB * 45n,
-          `100% default residual reserve ${residualPct.toFixed(4)}% < 4.5% (tau=${tauBps}, B0=${formatBnb(initialReserveBNB)}, batches=${numBatches})`,
-        );
+        assert(bank.floorReserveBNB * 1000n >= initialReserveBNB * 45n);
         checks += 2;
       }
     }
@@ -1376,6 +1660,7 @@ function runSuite3_BankRunConservation(rng) {
     assert.equal(shortfallEvents, 0);
     assert.equal(floorViolations, 0);
     assert.equal(freePerCircViolations, 0);
+    assert.equal(reserveRatioViolations, 0);
     assert.equal(zeroDebtViolations, 0);
     assert.equal(residualReserveViolations, 0);
 
@@ -1387,6 +1672,7 @@ function runSuite3_BankRunConservation(rng) {
       shortfallOrBadDebtEvents: shortfallEvents,
       floorMonotonicityViolations: floorViolations,
       freeReservePerCircStrictRiseViolations: freePerCircViolations,
+      minReserveRatio5PctViolations: reserveRatioViolations,
       fullDefaultZeroDebtViolations: zeroDebtViolations,
       fullDefaultResidualThresholdPct: 4.5,
       fullDefaultResidualViolations: residualReserveViolations,
@@ -1404,13 +1690,13 @@ function runSuite3_BankRunConservation(rng) {
   const primary = runBankRunBatch(SCENARIOS_PRIMARY, 'multiplicative');
   const contractAdditive = runBankRunBatch(SCENARIOS_CONTRACT_ADDITIVE, 'contract_additive');
 
-  // Theoretical edge-case verification: uncapped 10% surplus bounty ODE B(x) = B(1) * x^0.10 under extreme fragmentation
-  const odeBank = new FloorBankSimulator({
+  const odeBank = new FloorCreditBankSimulator({
     initialReserveBNB: 10n * WAD,
     totalSupply: 100_000_000n * WAD,
     tauBurnBps: 0n,
     ltvMode: 'multiplicative',
     capDefaultBounty: false,
+    enforceReserveRatio: false,
   });
   const odeLoans = [];
   const odeChunks = 50;
@@ -1430,18 +1716,20 @@ function runSuite3_BankRunConservation(rng) {
   const odeResidualPct = Number((odeBank.floorReserveBNB * 100_000n) / odeBank.initialReserveBNB) / 1000;
 
   console.log(
-    `  [PASS] 1,000 scenarios (mult LTV) + 600 scenarios (contract LTV): 0 bad debt, 0 floor drops, 0 B_free/S_circ violations, 0 non-zero debt | 100%-default min residual=${primary.fullDefaultMinResidualReservePct}% (>=4.5%) | contract-LTV min residual=${contractAdditive.fullDefaultMinResidualReservePct}%`,
+    `  [PASS] 1,600 scenarios (SynapseFloorCreditBank): 0 bad debt, 0 floor drops, 0 >=5%-reserve violations | min 100%-default residual=${primary.fullDefaultMinResidualReservePct}% / ${contractAdditive.fullDefaultMinResidualReservePct}%`,
   );
 
   return {
     pass: true,
     checksExecuted: checks,
+    contractAligned: 'SynapseFloorCreditBank',
+    minReserveRatioBps: Number(MIN_RESERVE_RATIO_BPS),
     tauBurnLevelsBps: TAU_LEVELS_BPS.map(Number),
     defaultRatiosPct: DEFAULT_RATIOS_PCT,
     primaryMultiplicativeLtv: primary,
     contractAdditiveLtvVerification: contractAdditive,
     uncappedBountyFragmentationOdeDiagnostic: {
-      note: 'Without MAX_DEFAULT_BOUNTY_WEI=0.01 BNB, sequential default surplus sums obey dB/B = 0.10 dx/x => B(x)=B(1)*x^0.10. Even in this uncapped limit, zero-bad-debt, P_floor monotonicity, and strict B_free/S_circ growth hold 100%; the contract 0.01 BNB bounty cap guarantees >= 4.5% residual reserve even under heavy loan fragmentation.',
+      note: 'Without MAX_DEFAULT_BOUNTY_WEI=0.01 BNB, sequential default surplus sums obey dB/B = 0.10 dx/x => B(x)=B(1)*x^0.10. Even in this uncapped limit, zero-bad-debt, P_floor monotonicity, and strict B_free/S_circ growth hold 100%; the contract 0.01 BNB bounty cap and 5% cash reserve guard keep residual reserve >= 4.5% under heavy fragmentation.',
       chunks: odeChunks,
       uncappedResidualPct: Number(odeResidualPct.toFixed(4)),
       zeroBadDebtHeld: odeBank.floorReserveBNB > 0n,
@@ -1455,10 +1743,10 @@ function runSuite3_BankRunConservation(rng) {
 // ============================================================================
 function runSuite4_FrictionArbitrage() {
   console.log('\n[Suite 4] Friction-Adjusted Arbitrage Closed-Loop Simulation...');
-  const TAU_BUY_LEVELS_BPS = [300n, 500n]; // 3%, 5%
-  const TAU_BURN_LEVELS_BPS = [0n, 300n, 500n]; // 0%, 3%, 5%
-  const AMM_FEE_BPS = 25n; // PancakeSwap V2 0.25% swap fee
-  const TX_GAS_COST_WEI = 350_000n * 120_000_000n; // 350k gas @ 0.12 gwei = 0.000042 BNB
+  const TAU_BUY_LEVELS_BPS = [300n, 500n];
+  const TAU_BURN_LEVELS_BPS = [0n, 300n, 500n];
+  const AMM_FEE_BPS = 25n;
+  const TX_GAS_COST_WEI = 350_000n * 120_000_000n;
 
   let checks = 0;
   const results = [];
@@ -1468,99 +1756,88 @@ function runSuite4_FrictionArbitrage() {
       const thetaMultBps = (MAX_LTV_BPS * (10_000n - tauBurnBps)) / 10_000n;
       const thetaContractBps = 10_000n - tauBurnBps - 500n;
 
-      // Exact rational threshold (scaled by 1e12 for exact BigInt comparison, zero float drift):
-      // Gamma* = (1 - tau_buy) * (1 - f_amm) * theta_eff * (1 - phi)
       const thresholdNoAmmBps1e8 =
-        (10_000n - tauBuyBps) * thetaMultBps * (10_000n - LOAN_ORIG_FEE_BPS); // denominator 10^12
+        (10_000n - tauBuyBps) * thetaMultBps * (10_000n - LOAN_ORIG_FEE_BPS);
       const thresholdWithAmmNum =
-        (10_000n - tauBuyBps) * (10_000n - AMM_FEE_BPS) * thetaMultBps * (10_000n - LOAN_ORIG_FEE_BPS); // denom 10^16
+        (10_000n - tauBuyBps) * (10_000n - AMM_FEE_BPS) * thetaMultBps * (10_000n - LOAN_ORIG_FEE_BPS);
       const thresholdContractWithAmmNum =
         (10_000n - tauBuyBps) * (10_000n - AMM_FEE_BPS) * thetaContractBps * (10_000n - LOAN_ORIG_FEE_BPS);
 
-      const thresholdNoAmmPct = Number(thresholdNoAmmBps1e8) / 1e10; // percentage
+      const thresholdNoAmmPct = Number(thresholdNoAmmBps1e8) / 1e10;
       const thresholdWithAmmPct = Number(thresholdWithAmmNum / 10_000n) / 1e10;
       const thresholdContractWithAmmPct = Number(thresholdContractWithAmmNum / 10_000n) / 1e10;
 
-      // Closed-loop AMM + Vault simulation starting from distressed spot = 70% of P_floor
-      // Conservatively EXCLUDE buy-tax recycling into vault so floor lift is proved SOLELY from borrow+default!
       const totalSupply = 100_000_000n * WAD;
-      const initialReserveBNB = 100n * WAD; // P_floor_0 = 1e-6 BNB/token = 1e12 wei/token
-      const bank = new FloorBankSimulator({
+      const initialReserveBNB = 100n * WAD;
+      const bank = new FloorCreditBankSimulator({
         initialReserveBNB,
         totalSupply,
         tauBurnBps,
         ltvMode: 'multiplicative',
         capDefaultBounty: true,
+        enforceReserveRatio: true,
       });
 
-      const floor0 = bank.provableFloorPrice(); // 1e12 wei
-      // Seed constant-product PancakeSwap V2 pool at spot = 0.70 * floor0
-      let resTok = 10_000_000n * WAD; // 10M tokens in LP
-      let resBnb = (resTok * floor0 * 7000n) / (10_000n * WAD); // 7 BNB in LP -> spot = 0.70 * floor0
-      const initialSpotToFloorPct = Number(((resBnb * WAD) / resTok) * 100_000n / floor0) / 1000;
+      const floor0 = bank.provableFloorPrice();
+      let resTok = 10_000_000n * WAD;
+      let resBnb = (resTok * floor0 * 7000n) / (10_000n * WAD);
+      const initialSpotToFloorPct = Number((((resBnb * WAD) / resTok) * 100_000n) / floor0) / 1000;
 
       let cycles = 0;
       let totalDexSellOrders = 0;
       let totalArbNetProfitWei = 0n;
       let everyCycleRaisedFloor = true;
-      const tradeLotBnb = 50_000_000_000_000_000n; // 0.05 BNB granular arbitrage tranches
+      const tradeLotBnb = 50_000_000_000_000_000n;
 
       while (cycles < 200) {
         const floorBefore = bank.provableFloorPrice();
-        // Constant-product PancakeV2 swap (BUY ONLY — zero DEX sells!)
         const bnbInAfterAmmFee = (tradeLotBnb * (10_000n - AMM_FEE_BPS)) / 10_000n;
         const grossTokOut = (bnbInAfterAmmFee * resTok) / (resBnb + bnbInAfterAmmFee);
         const netTokReceived = (grossTokOut * (10_000n - tauBuyBps)) / 10_000n;
 
-        // Preview borrowBNB cash payout
         const grossPrincipal = (netTokReceived * floorBefore * bank.effectiveLtvBps()) / (10_000n * WAD);
         const origFee = (grossPrincipal * LOAN_ORIG_FEE_BPS) / 10_000n;
         const netBnbCashOut = grossPrincipal - origFee;
 
-        // Stop once marginal trade is no longer strictly profitable above gas cost
         if (netBnbCashOut <= tradeLotBnb + TX_GAS_COST_WEI) break;
 
-        // Execute AMM buy (updating reserves)
         resBnb += tradeLotBnb;
         resTok -= grossTokOut;
 
-        // Lock tokens in Vault -> receive immediate pure BNB cash (ZERO DEX sells!)
         const borrowRes = bank.borrowBNB(netTokReceived);
         assert.equal(borrowRes.netBnbSent, netBnbCashOut);
-        assert(borrowRes.floorAfter > floorBefore, 'Borrow origination fee MUST strictly raise P_floor');
+        assert(borrowRes.floorAfter > floorBefore);
 
         const netProfit = borrowRes.netBnbSent - tradeLotBnb - TX_GAS_COST_WEI;
-        assert(netProfit > 0n, 'Arbitrageur MUST pocket strict positive pure BNB profit');
+        assert(netProfit > 0n);
         totalArbNetProfitWei += netProfit;
 
-        // Loan expires -> permissionless keeper defaults & burns tokens -> P_floor jumps again!
         const defRes = bank.defaultAndBurn(borrowRes.loanId);
-        assert(defRes.floorAfter > borrowRes.floorAfter, 'Default burn MUST strictly raise P_floor further');
+        assert(defRes.floorAfter > borrowRes.floorAfter);
         if (defRes.floorAfter <= floorBefore) everyCycleRaisedFloor = false;
 
         cycles++;
         checks += 4;
       }
 
-      assert(cycles >= 3, `Expected multi-cycle closed-loop arb for tauBuy=${tauBuyBps}, tauBurn=${tauBurnBps}`);
-      assert.equal(totalDexSellOrders, 0, 'Arbitrageur MUST execute ZERO DEX sell orders');
-      assert(totalArbNetProfitWei > 0n, 'Total arbitrageur BNB profit must be strictly positive');
+      assert(cycles >= 3);
+      assert.equal(totalDexSellOrders, 0);
+      assert(totalArbNetProfitWei > 0n);
       assert.equal(everyCycleRaisedFloor, true);
 
       const floorFinal = bank.provableFloorPrice();
-      assert(floorFinal > floor0, 'Closed-loop arbitrage MUST strictly lift P_floor');
+      assert(floorFinal > floor0);
       const spotFinal = (resBnb * WAD) / resTok;
       const finalSpotToFloorPct = Number((spotFinal * 100_000n) / floorFinal) / 1000;
       const floorGainPct = Number(((floorFinal - floor0) * 100_000n) / floor0) / 1000;
 
-      // Verify tightness: just ABOVE exact threshold (+0.5%), risk-free arbitrage MUST yield strictly negative PnL!
-      const spotAboveThreshold = (floor0 * (thresholdWithAmmNum / 10n ** 10n + 5000n)) / 1_000_000n; // +0.50% above Gamma*
+      const spotAboveThreshold = (floor0 * (thresholdWithAmmNum / 10n ** 10n + 5000n)) / 1_000_000n;
       const testBnbIn = 1n * WAD;
-      const grossTokAbove = ((testBnbIn * (10_000n - AMM_FEE_BPS)) / 10_000n) * WAD / spotAboveThreshold;
+      const grossTokAbove = (((testBnbIn * (10_000n - AMM_FEE_BPS)) / 10_000n) * WAD) / spotAboveThreshold;
       const netTokAbove = (grossTokAbove * (10_000n - tauBuyBps)) / 10_000n;
       const principalAbove = (netTokAbove * floor0 * thetaMultBps) / (10_000n * WAD);
       const cashOutAbove = principalAbove - (principalAbove * LOAN_ORIG_FEE_BPS) / 10_000n;
-      assert(cashOutAbove < testBnbIn, 'Spot above threshold Gamma* MUST be strictly unprofitable');
+      assert(cashOutAbove < testBnbIn);
       checks++;
 
       results.push({
@@ -1587,7 +1864,7 @@ function runSuite4_FrictionArbitrage() {
   }
 
   console.log(
-    `  [PASS] All 6 (tau_buy x tau_burn) thresholds verified | 0 DEX sell orders across all cycles | strict BNB cash profit & strict P_floor lift on 100% of cycles`,
+    `  [PASS] All 6 (tau_buy x tau_burn) thresholds verified | 0 DEX sell orders across all cycles | strict BNB profit & rising P_floor`,
   );
 
   return {
@@ -1606,7 +1883,6 @@ function runSuite4_FrictionArbitrage() {
 //          + Keeper 115% Profit Gate Simulation
 // ============================================================================
 
-/** Exact BigInt mirror of `NeuroQuantumFlapVaultV2.previewPulsePayout` + `_settleGasReimbursement`. */
 function simulatePulsePayoutAndSettle({
   gatlingReserveWei,
   gasTankWei,
@@ -1632,7 +1908,6 @@ function simulatePulsePayoutAndSettle({
     return { canPulse: false, isProfitPositive: false, payoutWei: 0n, estTxCostWei };
   }
 
-  // Cap caller payout at <= 10% of actual strikeBnb
   const strikeCap = evmUDiv(evmUMul(projectedStrikeBnb, MAX_PAYOUT_PCT_OF_STRIKE_BPS), 10_000n);
   if (maxBudget > strikeCap) maxBudget = strikeCap;
 
@@ -1648,7 +1923,6 @@ function simulatePulsePayoutAndSettle({
   let payoutWei = evmUAdd(reimb, bounty);
   if (payoutWei > maxBudget) payoutWei = maxBudget;
 
-  // Exact 115% profit gate: expectedTotalPayoutWei * 100 >= estTxCostWei * 115
   const isProfitPositive = estTxCostWei === 0n || payoutWei * 100n >= estTxCostWei * PROFIT_GATE_MIN_PCT;
   const profitRatioPct = estTxCostWei > 0n ? Number((payoutWei * 10_000n) / estTxCostWei) / 100 : Infinity;
 
@@ -1671,7 +1945,6 @@ function runSuite5_GasAndKeeperGate(rng) {
   console.log('\n[Suite 5] Dynamic Gas Spike Stress (0.01..500 gwei + 2^256-1) & Keeper 115% Gate...');
   let checks = 0;
 
-  // 5A. Required exact anchor points + extremes
   const anchorCases = [
     ['0.01 gwei', 10_000_000n, 120_000_000n],
     ['0.035 gwei (lower knee)', 35_000_000n, 120_000_000n],
@@ -1691,8 +1964,8 @@ function runSuite5_GasAndKeeperGate(rng) {
   const gasCapSweepPoints = [];
   for (const [label, baseFeeWei, expectedCapWei] of anchorCases) {
     const cap = dynamicReimburseGasCap(baseFeeWei);
-    assert.equal(cap, expectedCapWei, `Gas cap mismatch at ${label}: got ${cap}, want ${expectedCapWei}`);
-    assert(cap >= MIN_GAS_CAP_WEI && cap <= MAX_GAS_CAP_WEI, `Gas cap out of [0.12, 20] gwei at ${label}`);
+    assert.equal(cap, expectedCapWei);
+    assert(cap >= MIN_GAS_CAP_WEI && cap <= MAX_GAS_CAP_WEI);
     gasCapSweepPoints.push({
       label,
       baseFeeWei: baseFeeWei.toString(),
@@ -1703,18 +1976,14 @@ function runSuite5_GasAndKeeperGate(rng) {
     checks++;
   }
 
-  // 5B. 2,000 sorted random baseFee values spanning [0, 2^256-1] proving monotonicity & zero overflow
   const RANDOM_CAP_SAMPLES = 2000;
   const randomFees = [];
   for (let i = 0; i < RANDOM_CAP_SAMPLES; i++) {
     if (i < 1000) {
-      // Dense coverage of 0.01 .. 500 gwei
       randomFees.push(rng.nextRangeBig(10_000_000n, 500_000_000_000n));
     } else if (i < 1500) {
-      // Edge neighborhood around 0 .. 25 gwei
       randomFees.push(rng.nextRangeBig(0n, 25_000_000_000n));
     } else {
-      // Full 256-bit overflow stress range up to type(uint256).max
       const hi = rng.nextU64();
       const mid1 = rng.nextU64();
       const mid2 = rng.nextU64();
@@ -1727,16 +1996,14 @@ function runSuite5_GasAndKeeperGate(rng) {
   for (const bf of randomFees) {
     const cap = dynamicReimburseGasCap(bf);
     assert(cap >= MIN_GAS_CAP_WEI && cap <= MAX_GAS_CAP_WEI);
-    assert(cap >= prevCap, 'dynamicReimburseGasCap must be monotonically non-decreasing');
+    assert(cap >= prevCap);
     prevCap = cap;
     checks++;
   }
 
-  // 5C. Keeper 115% Profit Gate Simulation across 0.05..20 gwei (all-weather net profit) & 50..500 gwei (0-loss sleep)
-  // Profile A: Standard single-round BSC pulseNeuralBurn (240,000 gas, funded vault tax pool)
   const STD_GAS_USED = 240_000n;
-  const VAULT_GATLING = 250_000_000_000_000_000n; // 0.25 BNB
-  const VAULT_GASTANK = 50_000_000_000_000_000n; // 0.05 BNB
+  const VAULT_GATLING = 250_000_000_000_000_000n;
+  const VAULT_GASTANK = 50_000_000_000_000_000n;
 
   const normalRegimesGwei = [
     ['0.05', 50_000_000n, 50_000_000n],
@@ -1756,14 +2023,13 @@ function runSuite5_GasAndKeeperGate(rng) {
     ['500', 500_000_000_000n, 500_000_000_000n],
   ];
 
-  const keeperInitBal = 100_000_000_000_000_000n; // 0.10 BNB
+  const keeperInitBal = 100_000_000_000_000_000n;
   let keeperBal = keeperInitBal;
   let minNormalRatioPct = Infinity;
   let normalPulsesExecuted = 0;
   const normalTrace = [];
 
   for (const [labelGwei, baseFeeWei, gasPriceWei] of normalRegimesGwei) {
-    // Run 5 pulses per regime level (45 pulses total across 0.05..20 gwei)
     let lastSim = null;
     for (let rep = 0; rep < 5; rep++) {
       const sim = simulatePulsePayoutAndSettle({
@@ -1774,10 +2040,10 @@ function runSuite5_GasAndKeeperGate(rng) {
         baseFeeWei,
       });
       assert.equal(sim.canPulse, true);
-      assert.equal(sim.isProfitPositive, true, `Expected profit >= 115% at ${labelGwei} gwei, got ${sim.profitRatioPct}%`);
+      assert.equal(sim.isProfitPositive, true);
       const balBefore = keeperBal;
       keeperBal = keeperBal - sim.estTxCostWei + sim.payoutWei;
-      assert(keeperBal > balBefore, `Keeper BNB balance MUST strictly increase at ${labelGwei} gwei`);
+      assert(keeperBal > balBefore);
       if (sim.profitRatioPct < minNormalRatioPct) minNormalRatioPct = sim.profitRatioPct;
       normalPulsesExecuted++;
       lastSim = sim;
@@ -1794,7 +2060,6 @@ function runSuite5_GasAndKeeperGate(rng) {
     });
   }
 
-  // Black swan phase (50..500 gwei): Keeper 115% gate MUST auto-sleep with 0 BNB loss!
   const balBeforeBlackSwan = keeperBal;
   let blackSwanPulsesExecuted = 0;
   const blackSwanTrace = [];
@@ -1806,10 +2071,8 @@ function runSuite5_GasAndKeeperGate(rng) {
       gasPriceWei,
       baseFeeWei,
     });
-    assert.equal(sim.isProfitPositive, false, `Black swan ${labelGwei} gwei MUST trigger sleep gate`);
-    // Honest keeper sleeps -> 0 tx sent, 0 BNB loss
-    // Meanwhile, gas-griefing attacker A5 who forces execution suffers strict net loss!
-    assert(sim.netDeltaWei < 0n, `Gas-griefing attacker at ${labelGwei} gwei MUST lose BNB`);
+    assert.equal(sim.isProfitPositive, false);
+    assert(sim.netDeltaWei < 0n);
     blackSwanTrace.push({
       gasPriceGwei: labelGwei,
       capGwei: formatGwei(sim.dynCapWei),
@@ -1817,14 +2080,13 @@ function runSuite5_GasAndKeeperGate(rng) {
       maxVaultPayoutBNB: formatBnb(sim.payoutWei, 8),
       profitRatioPct: sim.profitRatioPct,
       keeperAction: 'SLEEP_ZERO_LOSS',
-      attackerForcedNetPnlBNB: formatBnb(sim.netDeltaWei, 8),
+      forcedCallerNetPnlBNB: formatBnb(sim.netDeltaWei, 8),
     });
     checks += 2;
   }
   const blackSwanNetLossWei = balBeforeBlackSwan - keeperBal;
-  assert.equal(blackSwanNetLossWei, 0n, 'Keeper MUST suffer 0 BNB loss during 50..500 gwei black swan');
+  assert.equal(blackSwanNetLossWei, 0n);
 
-  // Profile B: Heavy multi-round / PQ `EST_PULSE_GAS_USED = 520,000` (exact cutover verification)
   const HEAVY_GAS_USED = 520_000n;
   const heavyExactCutoverGwei = Number(MAX_TOTAL_PAYOUT_PER_PULSE) / (Number(HEAVY_GAS_USED) * 1.15 * 1e9);
   let heavyProfitableCount = 0;
@@ -1850,10 +2112,10 @@ function runSuite5_GasAndKeeperGate(rng) {
     checks++;
   }
   assert(heavyKeeperBal > keeperInitBal);
-  assert(heavySleepCount >= 4, 'Heavy 520k gas profile must auto-sleep safely once cap prevents 115% margin');
+  assert(heavySleepCount >= 4);
 
   console.log(
-    `  [PASS] dynamicReimburseGasCap clamped [0.12, 20] gwei across 2,013 inputs incl. 2^255 & 2^256-1 (0 overflow) | Keeper 240k-gas: ${normalPulsesExecuted}/${normalPulsesExecuted} profitable in [0.05..20] gwei (min ratio=${minNormalRatioPct}%), 0 BNB loss at 50..500 gwei`,
+    `  [PASS] dynamicReimburseGasCap clamped [0.12, 20] gwei across 2,013 inputs (0 overflow) | Keeper 240k-gas: ${normalPulsesExecuted}/${normalPulsesExecuted} profitable in [0.05..20] gwei, 0 BNB loss at 50..500 gwei`,
   );
 
   return {
@@ -1895,43 +2157,12 @@ function runSuite5_GasAndKeeperGate(rng) {
 // SUITE 6: Single-Block Flash-Loan Anti-Poisoning (-99% Crash / +1000x Pump)
 // ============================================================================
 
-/** Exact mirror of `NeuroQuantumFlapVaultV2._updatePriceOracle()` single-block behavior. */
-function simulateOracleUpdate(emaPriceWei, prevSpotPriceWei, ewmaVolQ12, sellShockEmaQ12, spot, blockNumber, lastPriceBlock) {
-  if (blockNumber <= lastPriceBlock) {
-    return { emaPriceWei, prevSpotPriceWei, ewmaVolQ12, sellShockEmaQ12, lastPriceBlock, updated: false };
-  }
-  const stepDev = signedRelDevQ12(spot, emaPriceWei);
-  const absDev = absBig(stepDev);
-  const newVol = (ewmaVolQ12 * 3n + absDev) / 4n;
-  let newShock;
-  if (stepDev < 0n) {
-    let shock = (absDev * 3n) / 2n;
-    if (shock > 4096n) shock = 4096n;
-    newShock = (sellShockEmaQ12 + shock * 3n) / 4n;
-  } else {
-    newShock = (sellShockEmaQ12 * 3n) / 4n;
-  }
-  const maxUp = (emaPriceWei * 12_000n) / 10_000n;
-  const maxDown = (emaPriceWei * 8000n) / 10_000n;
-  const clampedSpot = spot > maxUp ? maxUp : spot < maxDown ? maxDown : spot;
-  const newEma = (emaPriceWei * 3n + clampedSpot) / 4n;
-  return {
-    emaPriceWei: newEma,
-    prevSpotPriceWei: spot,
-    ewmaVolQ12: newVol,
-    sellShockEmaQ12: newShock,
-    lastPriceBlock: blockNumber,
-    updated: true,
-  };
-}
-
-/** Exact mirror of `NeuroQuantumFlapVaultV2._buildMarketTensor` for flash-loan price shocks. */
 function buildFlashShockTensor({ spot, emaPriceWei, prevSpotPriceWei, ewmaVolQ12, sellShockEmaQ12, floorPriceWei }) {
   const x0 = signedRelDevQ12(spot, emaPriceWei);
   const x1 = clampBig(ewmaVolQ12, 0n, 4096n);
   const x2 = clampBig(sellShockEmaQ12, -4096n, 4096n);
-  const x3 = 2048n; // 0.125 BNB ammo
-  const x4 = 800n; // ~20% burned
+  const x3 = 2048n;
+  const x4 = 800n;
   const frRaw = spot > 0n ? (floorPriceWei * 4096n) / spot : 0n;
   const x5 = clampBig(frRaw > 4096n ? 4096n : frRaw, 0n, 4096n);
   const x6 = signedRelDevQ12(spot, prevSpotPriceWei > 0n ? prevSpotPriceWei : emaPriceWei);
@@ -1952,10 +2183,9 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
   let maxOracleSingleBlockMovePct = 0;
   let boundViolations = 0;
 
-  const basePrice = 1_000_000_000_000_000n; // 0.001 BNB/token
-  const floorPrice = 400_000_000_000_000n; // 0.0004 BNB/token (40% of spot)
+  const basePrice = 1_000_000_000_000_000n;
+  const floorPrice = 400_000_000_000_000n;
 
-  // 6A. Canonical shock analysis (-99% crash & +1000x pump) from calm steady state
   function analyzeCanonicalShock(label, shockedSpot) {
     const brainFast = new YulBrainSimulator(initialWeightsPacked);
     const brainEvolve = new YulBrainSimulator(initialWeightsPacked);
@@ -1968,29 +2198,28 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
       sellShockEmaQ12: 0n,
       floorPriceWei: floorPrice,
     });
-    // Initialize both brains at block 100
     brainFast.evolveAndInfer(calmTensor, 512n, 100n);
     brainEvolve.evolveAndInfer(calmTensor, 512n, 100n);
 
     const prevEmaVec = unpack8Signed(brainFast.xEma);
     const baselinePolicy = brainFast.inferSmoothed(calmTensor).policy;
 
-    // Single-block oracle update under flash shock
-    const oracle1 = simulateOracleUpdate(basePrice, basePrice, 200n, 0n, shockedSpot, 101n, 100n);
+    const oracle0 = {
+      emaPriceWei: basePrice,
+      emaObsSpotWei: 0n,
+      prevSpotPriceWei: basePrice,
+      ewmaVolQ12: 200n,
+      sellShockEmaQ12: 0n,
+      lastOracleBlock: 100n,
+      emaObsBlock: 0n,
+    };
+    const oracle1 = updateOracleV3(oracle0, shockedSpot, 101n);
     const emaMovePct = Number((absBig(oracle1.emaPriceWei - basePrice) * 100_000n) / basePrice) / 1000;
     if (emaMovePct > maxOracleSingleBlockMovePct) maxOracleSingleBlockMovePct = emaMovePct;
     assert(emaMovePct <= 5.0, `Oracle EMA moved ${emaMovePct}% > 5.0% in 1 block`);
+    assert.equal(oracle1.fastCatchupTriggered, false);
 
-    // Second oracle poke in SAME block must be a strict 0% no-op
-    const oracleSameBlk = simulateOracleUpdate(
-      oracle1.emaPriceWei,
-      oracle1.prevSpotPriceWei,
-      oracle1.ewmaVolQ12,
-      oracle1.sellShockEmaQ12,
-      shockedSpot,
-      101n,
-      oracle1.lastPriceBlock,
-    );
+    const oracleSameBlk = updateOracleV3(oracle1, shockedSpot, 101n);
     assert.equal(oracleSameBlk.updated, false);
     assert.equal(oracleSameBlk.emaPriceWei, oracle1.emaPriceWei);
 
@@ -2003,16 +2232,15 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
       floorPriceWei: floorPrice,
     });
 
-    // Compare unsmoothed raw `infer` vs smoothed fast-path `evolveAndInfer` (block 101 < 100 + 3)
     const rawUnsmoothedPolicy = brainFast.infer(shockTensor);
     const preFastSnap = brainFast.snapshotW2AndB2Biases();
     const preFastXEma = brainFast.xEma;
     const preFastHPrev = brainFast.hPrev;
     const fastRes = brainFast.evolveAndInfer(shockTensor, -4096n, 101n);
-    assert.equal(fastRes.evolved, false, 'Block 101 < 100+3 MUST take cooldown fast path');
+    assert.equal(fastRes.evolved, false);
     if (brainFast.xEma !== preFastXEma || brainFast.hPrev !== preFastHPrev) fastPathStorageMutations++;
     const fastWDrift = YulBrainSimulator.maxParamDiff(preFastSnap, brainFast.snapshotW2AndB2Biases());
-    assert.equal(fastWDrift, 0n, 'Fast path MUST have 0 weight drift');
+    assert.equal(fastWDrift, 0n);
 
     let localFastDelta = 0n;
     for (let i = 0; i < 8; i++) {
@@ -2020,16 +2248,15 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
       if (d > localFastDelta) localFastDelta = d;
       if (d > maxFastPathFeatureDelta) maxFastPathFeatureDelta = d;
       if (d > 512n) boundViolations++;
-      assert(d <= 512n, `Fast path |Δx̃[${i}]|=${d} > 512`);
+      assert(d <= 512n);
     }
 
-    // Evolve path at block 103 (>= 100 + 3): 1st call evolves with |Δx̃|<=512, |Δw|<=16; 2nd call in SAME block 103 is blocked!
     const preEvSnap = brainEvolve.snapshotW2AndB2Biases();
     const ev1 = brainEvolve.evolveAndInfer(shockTensor, -4096n, 103n);
     assert.equal(ev1.evolved, true);
     const ev1WDrift = YulBrainSimulator.maxParamDiff(preEvSnap, brainEvolve.snapshotW2AndB2Biases());
     if (ev1WDrift > maxEvolveFirstCallWeightDrift) maxEvolveFirstCallWeightDrift = ev1WDrift;
-    assert(ev1WDrift <= MAX_STEP_DELTA, `Evolve 1st call weight drift ${ev1WDrift} > 16`);
+    assert(ev1WDrift <= MAX_STEP_DELTA);
 
     let localEvDelta = 0n;
     for (let i = 0; i < 8; i++) {
@@ -2037,14 +2264,13 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
       if (d > localEvDelta) localEvDelta = d;
       if (d > maxEvolvePathFeatureDelta) maxEvolvePathFeatureDelta = d;
       if (d > 512n) boundViolations++;
-      assert(d <= 512n, `Evolve path |Δx̃[${i}]|=${d} > 512`);
+      assert(d <= 512n);
     }
 
-    // Same-block 2nd flash-loan hit at block 103 MUST NOT evolve again!
     const postEv1Snap = brainEvolve.snapshotW2AndB2Biases();
     const ev2 = brainEvolve.evolveAndInfer(shockTensor, -4096n, 103n);
     if (ev2.evolved) sameBlockSecondCallEvolutions++;
-    assert.equal(ev2.evolved, false, '2nd call in same block MUST be blocked by MIN_EVOLVE_BLOCKS');
+    assert.equal(ev2.evolved, false);
     const ev2WDrift = YulBrainSimulator.maxParamDiff(postEv1Snap, brainEvolve.snapshotW2AndB2Biases());
     if (ev2WDrift > sameBlockSecondCallWeightDrift) sameBlockSecondCallWeightDrift = ev2WDrift;
     assert.equal(ev2WDrift, 0n);
@@ -2074,7 +2300,6 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
   const canonicalCrash99 = analyzeCanonicalShock('single_block_minus_99pct_flash_crash', basePrice / 100n);
   const canonicalPump1000x = analyzeCanonicalShock('single_block_plus_1000x_flash_pump', basePrice * 1000n);
 
-  // 6B. 1,000 random initial _xEma states × 6 extreme shock vectors (-99%, +1000x, ±32767, alternating extremes) = 6,000 transitions
   const RANDOM_STATES = 1000;
   let totalFuzzTransitions = 0;
 
@@ -2085,33 +2310,25 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
     const oldVec = unpack8Signed(brain.xEma);
 
     const shockVectors = [
-      // -99% crash vector
       [-4055n, 4096n, 4096n, 4096n, oldVec[4], 4096n, -4055n, 4096n],
-      // +1000x pump vector
       [4096n, 4096n, -4096n, 0n, oldVec[4], 0n, 4096n, -4096n],
-      // Adversarial int16 MAX (+32767) injection
       Array(8).fill(32767n),
-      // Adversarial int16 MIN (-32768) injection
       Array(8).fill(-32768n),
-      // Opposite-sign adversarial flip
       oldVec.map((v) => (v >= 0n ? -32768n : 32767n)),
-      // Random extreme shock
       Array.from({ length: 8 }, () => rng.nextRangeBig(-32768n, 32767n)),
     ];
 
     for (let k = 0; k < shockVectors.length; k++) {
       const sv = shockVectors[k];
-      // Fast path (block 101 < 103)
       const fastOut = brain.evolveAndInfer(sv, rng.nextRangeBig(-4096n, 4096n), 101n);
       assert.equal(fastOut.evolved, false);
       for (let i = 0; i < 8; i++) {
         const d = absBig(fastOut.xSmoothed[i] - oldVec[i]);
         if (d > maxFastPathFeatureDelta) maxFastPathFeatureDelta = d;
         if (d > 512n) boundViolations++;
-        assert(d <= 512n, `Fuzz fast-path |Δx̃|=${d} > 512`);
+        assert(d <= 512n);
       }
 
-      // Evolve path on isolated clone (block 103 >= 103)
       const clone = new YulBrainSimulator(initialWeightsPacked);
       clone.xEma = brain.xEma;
       clone.hPrev = brain.hPrev;
@@ -2126,7 +2343,7 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
         const d = absBig(evOut.xSmoothed[i] - oldVec[i]);
         if (d > maxEvolvePathFeatureDelta) maxEvolvePathFeatureDelta = d;
         if (d > 512n) boundViolations++;
-        assert(d <= 512n, `Fuzz evolve-path |Δx̃|=${d} > 512`);
+        assert(d <= 512n);
       }
       totalFuzzTransitions += 2;
       checks += 4;
@@ -2137,12 +2354,9 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
   assert.equal(fastPathStorageMutations, 0);
   assert.equal(sameBlockSecondCallEvolutions, 0);
   assert.equal(sameBlockSecondCallWeightDrift, 0n);
-  assert(maxFastPathFeatureDelta <= 512n);
-  assert(maxEvolvePathFeatureDelta <= 512n);
-  assert(maxEvolveFirstCallWeightDrift <= 16n);
 
   console.log(
-    `  [PASS] ${totalFuzzTransitions} shock transitions (-99% / +1000x / ±32767): fastPath max|Δx̃|=${maxFastPathFeatureDelta}<=512 (0 SSTOREs), evolvePath max|Δx̃|=${maxEvolvePathFeatureDelta}<=512, max|Δw|=${maxEvolveFirstCallWeightDrift}<=16, oracle max 1-block EMA move=${maxOracleSingleBlockMovePct}%<=5%`,
+    `  [PASS] ${totalFuzzTransitions + 4} shock transitions: fastPath max|Δx̃|=${maxFastPathFeatureDelta}<=512 (0 SSTOREs), evolvePath max|Δw|=${maxEvolveFirstCallWeightDrift}<=16, oracle 1-blk EMA move<=${maxOracleSingleBlockMovePct}%`,
   );
 
   return {
@@ -2169,12 +2383,1548 @@ function runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked) {
 }
 
 // ============================================================================
+// SUITE 7 (NEW V3): Two-Stage Cross-Block Geometric EMA Oracle
+//                   MIN_CONFIRM_BLOCKS=6, MAX_OBS_AGE_BLOCKS=32, MAX_STAGE2_STEPS=4 (5,000 Scenarios)
+// ============================================================================
+function runSuite7_TwoStageGeometricEma(rng) {
+  console.log(
+    '\n[Suite 7] Two-Stage Geometric EMA (confirm=6, maxAge=32, maxSteps=4, post-Stage2 clear) (5,000 scenarios)...',
+  );
+  let checks = 0;
+
+  const ANTI_MANIP_SCENARIOS = 2500;
+  const CONVERGENCE_SCENARIOS = 2500;
+  const TOTAL_SCENARIOS = ANTI_MANIP_SCENARIOS + CONVERGENCE_SCENARIOS;
+
+  let manipulationViolations = 0;
+  let staleObs35BlockExpiryViolations = 0;
+  let twoBlockFrontRunViolations = 0;
+  let sub6BlockPrematureViolations = 0;
+  let postStage2ClearViolations = 0;
+  let chainedFlashViolations = 0;
+  let minAnchorExcessViolations = 0;
+  let revertResetViolations = 0;
+  let maxSingleStepAttackMovePct = 0;
+  let maxMinAnchorExcessAboveObsWei = 0n;
+
+  let stale35BlockTestsRun = 0;
+  let twoBlockFrontRunTestsRun = 0;
+  let postStage2ChainedTestsRun = 0;
+
+  // 7A. 2,500 Anti-Manipulation Scenarios (35+ silent blocks expiry, 2-block front-run block, chained Stage-2 block)
+  for (let s = 0; s < ANTI_MANIP_SCENARIOS; s++) {
+    const basePrice = rng.nextRangeBig(10n ** 10n, 10n ** 19n); // 1e-8 .. 10 BNB/token
+    const startBlk = rng.nextRangeBig(1000n, 50_000_000n);
+    const silentBlocks = s < 500 ? 35n : rng.nextRangeBig(33n, 400n); // strictly > MAX_OBS_AGE_BLOCKS (32)
+
+    const mode = s % 5;
+    if (mode === 2) {
+      // Dedicated Stale-Observation Expiry Test:
+      // Stamp an elevated observation at `startBlk`, stay silent for 35..400 blocks (> MAX_OBS_AGE_BLOCKS=32),
+      // then hit with single-block +500% flash pump -> MUST expire stale obs, MUST NOT trigger Stage-2, MUST stay <= 5%!
+      // Then immediately probe a 2-block front-run (+2 blocks < MIN_CONFIRM_BLOCKS=6) -> MUST ALSO be rejected!
+      stale35BlockTestsRun++;
+      let st = {
+        emaPriceWei: basePrice,
+        emaObsSpotWei: 0n,
+        prevSpotPriceWei: basePrice,
+        ewmaVolQ12: 100n,
+        sellShockEmaQ12: 0n,
+        lastOracleBlock: startBlk - 1n,
+        emaObsBlock: 0n,
+      };
+      const priorObsSpot = basePrice * 6n;
+      st = updateOracleV3(st, priorObsSpot, startBlk); // Stage-1 stamp at startBlk
+      assert.equal(st.emaObsBlock, startBlk);
+      assert.equal(st.fastCatchupTriggered, false);
+
+      const emaBeforeStaleAttack = st.emaPriceWei;
+      const staleAttackBlk = startBlk + silentBlocks; // >= startBlk + 33 (first 500 use exact +35 blocks!)
+      const stAfterSilence = updateOracleV3(st, emaBeforeStaleAttack * 6n, staleAttackBlk);
+      const staleDiff = stAfterSilence.emaPriceWei - emaBeforeStaleAttack;
+      const staleBound = (emaBeforeStaleAttack * 500n) / 10_000n;
+      const staleMovePct = Number((staleDiff * 100_000n) / emaBeforeStaleAttack) / 1000;
+      if (staleMovePct > maxSingleStepAttackMovePct) maxSingleStepAttackMovePct = staleMovePct;
+
+      if (
+        stAfterSilence.fastCatchupTriggered ||
+        staleDiff > staleBound ||
+        stAfterSilence.emaObsBlock !== staleAttackBlk
+      ) {
+        staleObs35BlockExpiryViolations++;
+        manipulationViolations++;
+      }
+      assert.equal(
+        stAfterSilence.fastCatchupTriggered,
+        false,
+        `Silent ${silentBlocks} blocks (>32) MUST expire stale obs and NEVER trigger Stage-2`,
+      );
+      assert(staleDiff <= staleBound, `Stale-expired +500% shock moved ${staleMovePct}% > 5%`);
+      assert.equal(stAfterSilence.emaObsBlock, staleAttackBlk, 'Stale-expired shock must reset to fresh Stage-1');
+
+      // 2-block front-run right after fresh Stage-1 (`dt = 2 < MIN_CONFIRM_BLOCKS = 6`): MUST be rejected!
+      twoBlockFrontRunTestsRun++;
+      const stFrontRun2 = updateOracleV3(stAfterSilence, stAfterSilence.emaPriceWei * 6n, staleAttackBlk + 2n);
+      const frDiff = stFrontRun2.emaPriceWei - stAfterSilence.emaPriceWei;
+      const frBound = (stAfterSilence.emaPriceWei * 500n) / 10_000n;
+      if (stFrontRun2.fastCatchupTriggered || frDiff > frBound) {
+        twoBlockFrontRunViolations++;
+        manipulationViolations++;
+      }
+      assert.equal(stFrontRun2.fastCatchupTriggered, false, '2-block front-run (<6 blocks) MUST NOT trigger Stage-2');
+      assert(frDiff <= frBound);
+      checks += 5;
+      continue;
+    }
+
+    if (mode === 4) {
+      // Dedicated In-Window min(spot, obsSpot) Anchor + Mandatory Post-Stage-2 Clear (`obsBlk=0; obsSpot=0`)
+      // + Chained 2-Block Flash Attack Blocking Test!
+      postStage2ChainedTestsRun++;
+      let st = {
+        emaPriceWei: basePrice,
+        emaObsSpotWei: 0n,
+        prevSpotPriceWei: basePrice,
+        ewmaVolQ12: 100n,
+        sellShockEmaQ12: 0n,
+        lastOracleBlock: startBlk,
+        emaObsBlock: 0n,
+      };
+      const preDriftBps = rng.nextRangeBig(11_010n, 12_500n); // genuine +10.1%..+25% observation (strictly >= 10% after floor div)
+      const genuinePreObsSpot = (basePrice * preDriftBps) / 10_000n;
+      st = updateOracleV3(st, genuinePreObsSpot, startBlk + 1n);
+
+      const inWindowDt = rng.nextRangeBig(MIN_CONFIRM_BLOCKS, MAX_OBS_AGE_BLOCKS); // [6..32] blocks
+      const stage2Blk = startBlk + 1n + inWindowDt;
+      const flashPumpSpot = st.emaPriceWei * 6n; // +500% spike inside confirmation window
+      const afterStage2 = updateOracleV3(st, flashPumpSpot, stage2Blk);
+
+      // 1. min(spot, obsSpot) locks target strictly to genuinePreObsSpot -> 0 wei flash excess!
+      const excess = afterStage2.emaPriceWei > genuinePreObsSpot ? afterStage2.emaPriceWei - genuinePreObsSpot : 0n;
+      if (excess > maxMinAnchorExcessAboveObsWei) maxMinAnchorExcessAboveObsWei = excess;
+      if (excess > 0n) minAnchorExcessViolations++;
+      assert(afterStage2.emaPriceWei <= genuinePreObsSpot, `min(spot, obsSpot) leaked ${excess} wei above obsSpot`);
+
+      // 2. Frozen V3 MUST force-clear obsBlk=0 and obsSpot=0 after Stage-2 confirmation!
+      if (!afterStage2.fastCatchupTriggered || afterStage2.emaObsBlock !== 0n || afterStage2.emaObsSpotWei !== 0n) {
+        postStage2ClearViolations++;
+      }
+      assert.equal(afterStage2.fastCatchupTriggered, true);
+      assert.equal(afterStage2.emaObsBlock, 0n, 'Stage-2 MUST force-clear emaObsBlock=0');
+      assert.equal(afterStage2.emaObsSpotWei, 0n, 'Stage-2 MUST force-clear emaObsSpotWei=0');
+
+      // 3. Chained 2-block follow-up +500% flash attack at stage2Blk + 2 (and +4) MUST NOT trigger Stage-2!
+      const chain1 = updateOracleV3(afterStage2, afterStage2.emaPriceWei * 6n, stage2Blk + 2n);
+      const chain1Diff = chain1.emaPriceWei - afterStage2.emaPriceWei;
+      const chain1Bound = (afterStage2.emaPriceWei * 500n) / 10_000n;
+      if (chain1.fastCatchupTriggered || chain1Diff > chain1Bound) {
+        chainedFlashViolations++;
+        manipulationViolations++;
+      }
+      assert.equal(chain1.fastCatchupTriggered, false, 'Post-Stage2 chained flash MUST NOT trigger Stage-2');
+      assert(chain1Diff <= chain1Bound);
+
+      // Follow-up 2 blocks after chain1 (`dt = 2 < 6`): ALSO blocked!
+      twoBlockFrontRunTestsRun++;
+      const chain2 = updateOracleV3(chain1, chain1.emaPriceWei * 6n, stage2Blk + 4n);
+      const chain2Diff = chain2.emaPriceWei - chain1.emaPriceWei;
+      const chain2Bound = (chain1.emaPriceWei * 500n) / 10_000n;
+      if (chain2.fastCatchupTriggered || chain2Diff > chain2Bound) {
+        twoBlockFrontRunViolations++;
+        chainedFlashViolations++;
+      }
+      assert.equal(chain2.fastCatchupTriggered, false, 'Chained 2-block flash follow-up MUST be blocked');
+      assert(chain2Diff <= chain2Bound);
+      checks += 6;
+      continue;
+    }
+
+    // Modes 0, 1, 3: Clean silence (35..400 blocks) -> single-block +100% / +500% / -50%..-95% shock
+    let shockSpot;
+    if (mode === 0) {
+      shockSpot = basePrice * 2n; // +100%
+    } else if (mode === 1) {
+      shockSpot = basePrice * 6n; // +500%
+    } else {
+      const multBps = rng.nextRangeBig(500n, 5000n); // -95% .. -50%
+      shockSpot = (basePrice * multBps) / 10_000n;
+    }
+
+    const st0 = {
+      emaPriceWei: basePrice,
+      emaObsSpotWei: 0n,
+      prevSpotPriceWei: basePrice,
+      ewmaVolQ12: 100n,
+      sellShockEmaQ12: 0n,
+      lastOracleBlock: startBlk,
+      emaObsBlock: 0n,
+    };
+
+    const attackBlk = startBlk + silentBlocks;
+    const st1 = updateOracleV3(st0, shockSpot, attackBlk);
+    const diff = absBig(st1.emaPriceWei - basePrice);
+    const movePct = Number((diff * 100_000n) / basePrice) / 1000;
+    if (movePct > maxSingleStepAttackMovePct) maxSingleStepAttackMovePct = movePct;
+
+    const singleStepBoundWei = shockSpot > basePrice ? (basePrice * 500n) / 10_000n : (basePrice * 500n) / 10_000n + 1n;
+    const expectedSingleStep =
+      shockSpot > basePrice
+        ? (basePrice * 3n + (basePrice * 12_000n) / 10_000n) / 4n
+        : (basePrice * 3n + (basePrice * 8000n) / 10_000n) / 4n;
+    if (diff > singleStepBoundWei || st1.emaPriceWei !== expectedSingleStep || st1.fastCatchupTriggered) {
+      manipulationViolations++;
+    }
+    assert(diff <= singleStepBoundWei);
+    assert.equal(st1.emaPriceWei, expectedSingleStep);
+    assert.equal(st1.fastCatchupTriggered, false);
+
+    // Explicit 2-block front-run check (plus random dt in 1..5 < MIN_CONFIRM_BLOCKS=6): ALL MUST be rejected!
+    twoBlockFrontRunTestsRun++;
+    const probeDt = s % 2 === 0 ? 2n : rng.nextRangeBig(1n, MIN_CONFIRM_BLOCKS - 1n);
+    const stPremature = updateOracleV3(st1, shockSpot, attackBlk + probeDt);
+    const premDiff = absBig(stPremature.emaPriceWei - st1.emaPriceWei);
+    const premBound =
+      shockSpot > st1.emaPriceWei ? (st1.emaPriceWei * 500n) / 10_000n : (st1.emaPriceWei * 500n) / 10_000n + 1n;
+    if (stPremature.fastCatchupTriggered || premDiff > premBound) {
+      sub6BlockPrematureViolations++;
+      if (probeDt === 2n) twoBlockFrontRunViolations++;
+    }
+    assert.equal(stPremature.fastCatchupTriggered, false, `dt=${probeDt} (<6) MUST NOT trigger Stage-2`);
+    assert(premDiff <= premBound);
+
+    // Flash-revert check: real spot returns to basePrice -> pending obs cleared cleanly
+    const stRev = updateOracleV3(st1, basePrice, attackBlk + 6n);
+    if (stRev.emaObsBlock !== 0n || stRev.fastCatchupTriggered) {
+      revertResetViolations++;
+    }
+    assert.equal(stRev.emaObsBlock, 0n);
+    assert.equal(stRev.fastCatchupTriggered, false);
+    assert(absBig(stRev.emaPriceWei - basePrice) < absBig(st1.emaPriceWei - basePrice));
+
+    checks += 6;
+  }
+
+  assert.equal(manipulationViolations, 0);
+  assert.equal(staleObs35BlockExpiryViolations, 0);
+  assert.equal(twoBlockFrontRunViolations, 0);
+  assert.equal(sub6BlockPrematureViolations, 0);
+  assert.equal(postStage2ClearViolations, 0);
+  assert.equal(chainedFlashViolations, 0);
+  assert.equal(minAnchorExcessViolations, 0);
+  assert.equal(revertResetViolations, 0);
+
+  // 7B. 2,500 Genuine Sustained Trend Convergence Scenarios (Frozen V3: confirm=6, maxSteps=4, clear obs vs Legacy V2)
+  function runMultiRoundConvergenceTrial(basePrice, targetMultBps, confirmWaitBlocks = MIN_CONFIRM_BLOCKS) {
+    const startBlk = 10_000n;
+    const targetSpot = (basePrice * targetMultBps) / 10_000n;
+
+    let v3 = {
+      emaPriceWei: basePrice,
+      emaObsSpotWei: 0n,
+      prevSpotPriceWei: basePrice,
+      ewmaVolQ12: 100n,
+      sellShockEmaQ12: 0n,
+      lastOracleBlock: startBlk,
+      emaObsBlock: 0n,
+    };
+
+    let curBlk = startBlk;
+    let v3TotalTxs = 0;
+    let v3Stage2Rounds = 0;
+    let v3TxsTo1Pct = 0;
+    let v3BlocksTo1Pct = 0;
+    let v3TxsToExact = 0;
+    let v3BlocksToExact = 0;
+    let maxStepsObserved = 0;
+
+    for (let iter = 0; iter < 30; iter++) {
+      // If pending Stage-1 obs exists, wait `confirmWaitBlocks` (>= 6, <= 32) to trigger Stage-2; else advance 1 block for next Stage-1 / normal step
+      curBlk += v3.emaObsBlock !== 0n ? confirmWaitBlocks : 1n;
+      const prevEma = v3.emaPriceWei;
+      v3 = updateOracleV3(v3, targetSpot, curBlk);
+      v3TotalTxs++;
+
+      if (v3.fastCatchupTriggered) {
+        v3Stage2Rounds++;
+        if (v3.stage2StepsUsed > maxStepsObserved) maxStepsObserved = v3.stage2StepsUsed;
+        assert(v3.stage2StepsUsed <= Number(MAX_STAGE2_STEPS), 'Stage-2 exceeded MAX_STAGE2_STEPS=4');
+        // Verify Stage-2 single-confirm geometric ceiling (<= 1.05^4 up, >= 0.95^4 down) and forced clear
+        assert.equal(v3.emaObsBlock, 0n, 'Stage-2 must force-clear emaObsBlock');
+        assert.equal(v3.emaObsSpotWei, 0n, 'Stage-2 must force-clear emaObsSpotWei');
+        if (targetSpot > prevEma) {
+          // 1.05^4 = 1.21550625 -> exact integer ceiling check with 4 chained floor(x*10500/10000)
+          let maxCap = prevEma;
+          for (let k = 0; k < 4; k++) maxCap = (maxCap * 10_500n) / 10_000n;
+          assert(v3.emaPriceWei <= maxCap, 'Stage-2 exceeded 4-step geometric cap');
+        } else {
+          let minCap = prevEma;
+          for (let k = 0; k < 4; k++) minCap = (minCap * 9500n) / 10_000n;
+          assert(v3.emaPriceWei >= minCap, 'Stage-2 exceeded 4-step downward geometric cap');
+        }
+      }
+
+      const err10k = (absBig(v3.emaPriceWei - targetSpot) * 10_000n) / targetSpot;
+      if (v3TxsTo1Pct === 0 && err10k <= 100n) {
+        v3TxsTo1Pct = v3TotalTxs;
+        v3BlocksTo1Pct = Number(curBlk - startBlk);
+      }
+      if (v3.emaPriceWei === targetSpot) {
+        v3TxsToExact = v3TotalTxs;
+        v3BlocksToExact = Number(curBlk - startBlk);
+        break;
+      }
+      if (v3TxsTo1Pct > 0 && v3.emaObsBlock === 0n && err10k <= 100n) {
+        break;
+      }
+    }
+
+    // Legacy V2 baseline: consecutive single-step clamped EMA calls until <= 1% and <= 2% error
+    let v2 = { emaPriceWei: basePrice, lastOracleBlock: startBlk };
+    let v2TxsTo2Pct = 0;
+    let v2TxsTo1Pct = 0;
+    for (let tx = 1; tx <= 60; tx++) {
+      v2 = updateOracleV2Legacy(v2, targetSpot, startBlk + BigInt(tx));
+      const err10k = (absBig(v2.emaPriceWei - targetSpot) * 10_000n) / targetSpot;
+      if (v2TxsTo2Pct === 0 && err10k <= 200n) v2TxsTo2Pct = tx;
+      if (v2TxsTo1Pct === 0 && err10k <= 100n) {
+        v2TxsTo1Pct = tx;
+        break;
+      }
+    }
+
+    return {
+      v3Stage2Rounds,
+      v3TxsTo1Pct,
+      v3BlocksTo1Pct,
+      v3TxsToExact,
+      v3BlocksToExact,
+      v3ResidualErrBps: Number((absBig(v3.emaPriceWei - targetSpot) * 10_000n) / targetSpot),
+      maxStepsObserved,
+      v2TxsTo2Pct,
+      v2TxsTo1Pct,
+    };
+  }
+
+  // Canonical benchmarks (+54%, -40%, +25%, -20%, +80%, -45%)
+  const canonicalSpecs = [
+    ['sustained_plus_54pct', 15_400n, 2],
+    ['sustained_minus_40pct', 6000n, 2],
+    ['sustained_plus_25pct', 12_500n, 1],
+    ['sustained_minus_20pct', 8000n, 1],
+    ['sustained_plus_80pct', 18_000n, 3],
+    ['sustained_minus_45pct', 5500n, 3],
+  ];
+  const canonicalBenchmarks = {};
+  for (const [label, multBps, maxExpectedRounds] of canonicalSpecs) {
+    const r = runMultiRoundConvergenceTrial(1_000_000_000_000_000n, multBps, MIN_CONFIRM_BLOCKS);
+    assert(r.v3Stage2Rounds <= maxExpectedRounds, `${label} took ${r.v3Stage2Rounds} > ${maxExpectedRounds} Stage-2 rounds`);
+    assert(r.v3TxsTo1Pct > 0 && r.v3TxsTo1Pct < r.v2TxsTo1Pct, `${label} V3 must beat V2 tx count`);
+    canonicalBenchmarks[label] = {
+      targetMultPct: Number(multBps - 10_000n) / 100,
+      v3Stage2ConfirmRounds: r.v3Stage2Rounds,
+      v3TotalTxsTo1PctTol: r.v3TxsTo1Pct,
+      v3BlocksElapsedTo1PctTol: r.v3BlocksTo1Pct,
+      v3TotalTxsToExact0Bps: r.v3TxsToExact || null,
+      v3BlocksElapsedToExact0Bps: r.v3BlocksToExact || null,
+      v3ResidualErrorBps: r.v3ResidualErrBps,
+      v2TxsToReach2PctTol: r.v2TxsTo2Pct,
+      v2TxsToReach1PctTol: r.v2TxsTo1Pct,
+      txSpeedupVsV2_1PctTol: Number((r.v2TxsTo1Pct / r.v3TxsTo1Pct).toFixed(2)),
+    };
+    checks += 4;
+  }
+
+  // Exact assertion for +54% and -40%: 2 Stage-2 rounds, 4 total txs across 14 blocks from startBlk (13 blocks from Stage-1), 0 bps error!
+  assert.equal(canonicalBenchmarks.sustained_plus_54pct.v3Stage2ConfirmRounds, 2);
+  assert.equal(canonicalBenchmarks.sustained_plus_54pct.v3TotalTxsToExact0Bps, 4);
+  assert.equal(canonicalBenchmarks.sustained_plus_54pct.v3ResidualErrorBps, 0);
+  assert.equal(canonicalBenchmarks.sustained_minus_40pct.v3Stage2ConfirmRounds, 2);
+  assert.equal(canonicalBenchmarks.sustained_minus_40pct.v3TotalTxsToExact0Bps, 4);
+  assert.equal(canonicalBenchmarks.sustained_minus_40pct.v3ResidualErrorBps, 0);
+
+  // 2,500 randomized sustained trends across uptrends [+18%, +85%] & selloffs [-48%, -18%]
+  let convergenceViolations = 0;
+  let v3BeatV2Count = 0;
+  let sumV3Rounds = 0;
+  let sumV3Txs1Pct = 0;
+  let sumV2Txs1Pct = 0;
+  let sumV2Txs2Pct = 0;
+  let maxStage2StepsAcrossAll = 0;
+
+  for (let s = 0; s < CONVERGENCE_SCENARIOS; s++) {
+    const basePrice = rng.nextRangeBig(10n ** 10n, 10n ** 19n);
+    const isUp = s % 2 === 0;
+    const targetMultBps = isUp ? rng.nextRangeBig(11_800n, 18_500n) : rng.nextRangeBig(5200n, 8200n);
+    const confirmWait = s < 500 ? MIN_CONFIRM_BLOCKS : rng.nextRangeBig(MIN_CONFIRM_BLOCKS, MAX_OBS_AGE_BLOCKS - 2n);
+
+    const r = runMultiRoundConvergenceTrial(basePrice, targetMultBps, confirmWait);
+    if (r.maxStepsObserved > maxStage2StepsAcrossAll) maxStage2StepsAcrossAll = r.maxStepsObserved;
+    if (r.v3TxsTo1Pct === 0 || r.v3Stage2Rounds === 0 || r.v3Stage2Rounds > 3) {
+      convergenceViolations++;
+    }
+    assert(r.v3TxsTo1Pct > 0 && r.v3Stage2Rounds >= 1 && r.v3Stage2Rounds <= 3);
+    if (r.v3TxsTo1Pct < r.v2TxsTo1Pct) v3BeatV2Count++;
+    assert(r.v3TxsTo1Pct < r.v2TxsTo1Pct, `V3 (${r.v3TxsTo1Pct} txs) must strictly beat V2 (${r.v2TxsTo1Pct} txs)`);
+
+    sumV3Rounds += r.v3Stage2Rounds;
+    sumV3Txs1Pct += r.v3TxsTo1Pct;
+    sumV2Txs1Pct += r.v2TxsTo1Pct;
+    sumV2Txs2Pct += r.v2TxsTo2Pct;
+    checks += 3;
+  }
+
+  assert.equal(convergenceViolations, 0);
+  assert.equal(v3BeatV2Count, CONVERGENCE_SCENARIOS);
+  const avgV3Rounds = Number((sumV3Rounds / CONVERGENCE_SCENARIOS).toFixed(2));
+  const avgV3Txs1Pct = Number((sumV3Txs1Pct / CONVERGENCE_SCENARIOS).toFixed(2));
+  const avgV2Txs1Pct = Number((sumV2Txs1Pct / CONVERGENCE_SCENARIOS).toFixed(2));
+  const avgV2Txs2Pct = Number((sumV2Txs2Pct / CONVERGENCE_SCENARIOS).toFixed(2));
+
+  console.log(
+    `  [PASS] 5,000 scenarios (confirm=6, maxAge=32, maxSteps=4): 0 manipulation / 0 stale-35blk / 0 2-blk front-run / 0 chained-Stage2 violations | +54%: V3=2 rounds (4 txs, ${canonicalBenchmarks.sustained_plus_54pct.v3BlocksElapsedToExact0Bps} blks, 0 bps) vs V2=${canonicalBenchmarks.sustained_plus_54pct.v2TxsToReach1PctTol} txs | -40%: V3=2 rounds (4 txs) vs V2=${canonicalBenchmarks.sustained_minus_40pct.v2TxsToReach1PctTol} txs | avg V3=${avgV3Txs1Pct} vs V2=${avgV2Txs1Pct} txs`,
+  );
+
+  return {
+    pass: true,
+    checksExecuted: checks,
+    frozenOracleParameters: {
+      minConfirmBlocks: Number(MIN_CONFIRM_BLOCKS),
+      maxObsAgeBlocks: Number(MAX_OBS_AGE_BLOCKS),
+      maxStage2Steps: Number(MAX_STAGE2_STEPS),
+      maxStage2SingleConfirmUpMult: 1.215506,
+      maxStage2SingleConfirmDownMult: 0.814506,
+      forceClearObsAfterStage2: true,
+    },
+    scenariosTotal: TOTAL_SCENARIOS,
+    antiManipulationScenarios: ANTI_MANIP_SCENARIOS,
+    stale35PlusBlockExpiryTestsRun: stale35BlockTestsRun,
+    twoBlockFrontRunTestsRun,
+    postStage2ChainedTestsRun,
+    singleStepAttackBoundPct: 5.0,
+    maxSingleStepAttackMovePct,
+    maxMinAnchorExcessAboveObsWei: maxMinAnchorExcessAboveObsWei.toString(),
+    manipulationViolations,
+    staleObs35BlockExpiryViolations,
+    twoBlockFrontRunViolations,
+    sub6BlockPrematureViolations,
+    postStage2ClearViolations,
+    chainedFlashViolations,
+    minAnchorExcessViolations,
+    flashRevertResetViolations: revertResetViolations,
+    sustainedConvergenceScenarios: CONVERGENCE_SCENARIOS,
+    v3StrictlyBeatV2Count: v3BeatV2Count,
+    convergenceViolations,
+    maxStage2StepsObserved: maxStage2StepsAcrossAll,
+    v3AverageStage2Rounds: avgV3Rounds,
+    v3AverageTxsTo1PctTol: avgV3Txs1Pct,
+    v2AverageTxsTo1PctTol: avgV2Txs1Pct,
+    v2AverageTxsTo2PctTol: avgV2Txs2Pct,
+    canonicalConvergenceBenchmarks: canonicalBenchmarks,
+  };
+}
+
+// ============================================================================
+// SUITE 8 (NEW V3): Zero-Capital Flash Dutch Burn Auction (`flashFillBurnAuction`)
+//                   Zero Arbitrage Leakage, Zero Double-Counting & Zero Bad Debt (2,000 Rounds)
+// ============================================================================
+
+class FlashAuctionVaultSimulator {
+  constructor({
+    initialFloorReserveBNB,
+    initialAuctionFreeWei,
+    initialGatlingWei,
+    initialGasTankWei,
+    totalSupply,
+    spotPriceWei,
+    tauBuyBps,
+    tauBurnBps,
+    lpWbnbReserveWei,
+    decayLambdaBps = 50n,
+    surgeAggressionBps = 12_000n,
+    lastAuctionFillBlocks = 15n,
+  }) {
+    this.bank = new FloorCreditBankSimulator({
+      initialReserveBNB: initialFloorReserveBNB,
+      totalSupply,
+      tauBurnBps,
+      ltvMode: 'contract_additive',
+      capDefaultBounty: true,
+      enforceReserveRatio: true,
+    });
+
+    this.pendingTaxWei = 0n;
+    this.auctionFreeWei = initialAuctionFreeWei;
+    this.gatlingReserveWei = initialGatlingWei;
+    this.gasTankWei = initialGasTankWei;
+    this.vaultRawBalanceWei = initialAuctionFreeWei + initialGatlingWei + initialGasTankWei;
+
+    this.tauBuyBps = tauBuyBps;
+    this.tauBurnBps = tauBurnBps;
+    this.ammFeeBps = 25n; // PancakeSwap V2 0.25%
+    this.decayLambdaBps = decayLambdaBps;
+    this.surgeAggressionBps = surgeAggressionBps;
+    this.lastAuctionFillBlocks = lastAuctionFillBlocks;
+    this.emaPriceWei = spotPriceWei;
+
+    // Constant-product AMM LP pool initialized at exact spotPriceWei
+    this.lpWbnb = lpWbnbReserveWei;
+    this.lpTokens = evmUDiv(evmUMul(lpWbnbReserveWei, WAD), spotPriceWei);
+
+    this.auctionSeq = 0n;
+    this.activeAuction = {
+      id: 0n,
+      startBlock: 0n,
+      decayLambdaBps: 0n,
+      panicFloorBoostBps: 0n,
+      bnbPayout: 0n,
+      startTokens: 0n,
+      minTokensFloor: 0n,
+      active: false,
+    };
+    this.totalFlashBurnAuctions = 0n;
+    this.totalAuctionBnbPaid = 0n;
+    this.totalAuctionTokensBurned = 0n;
+    this.totalStaleRecycles = 0n;
+  }
+
+  totalAccountedWei() {
+    return (
+      this.pendingTaxWei +
+      this.auctionFreeWei +
+      this.activeAuction.bnbPayout +
+      this.gatlingReserveWei +
+      this.gasTankWei
+    );
+  }
+
+  solvencyOk() {
+    return this.vaultRawBalanceWei >= this.totalAccountedWei() && this.bank.reserveRatioOk();
+  }
+
+  openBurnAuction(blockNumber) {
+    assert(!this.activeAuction.active, 'AuctionAlreadyActive');
+    assert(this.auctionFreeWei >= MIN_AUCTION_LOT_WEI, 'InsufficientAuctionReserve');
+    const lot = this.auctionFreeWei < MAX_AUCTION_LOT_WEI ? this.auctionFreeWei : MAX_AUCTION_LOT_WEI;
+    const fairTokens = evmUDiv(evmUMul(lot, WAD), this.emaPriceWei);
+    assert(fairTokens > 0n, 'ZeroFloorPrice');
+
+    let startMultBps = 13_000n;
+    if (this.lastAuctionFillBlocks > 0n && this.lastAuctionFillBlocks <= 5n) {
+      startMultBps = 14_500n;
+    } else if (this.lastAuctionFillBlocks >= 30n) {
+      startMultBps = 11_500n;
+    }
+
+    let boostBps = 0n;
+    if (this.surgeAggressionBps > 15_000n) {
+      boostBps = ((this.surgeAggressionBps - 15_000n) * 2000n) / 15_000n;
+    }
+    let floorMultBps = 8500n + boostBps;
+    if (floorMultBps > startMultBps) floorMultBps = startMultBps;
+
+    const startTok = evmUDiv(evmUMul(fairTokens, startMultBps), 10_000n);
+    const minFloor = evmUDiv(evmUMul(fairTokens, floorMultBps), 10_000n);
+
+    this.auctionFreeWei = evmUSub(this.auctionFreeWei, lot);
+    this.auctionSeq += 1n;
+    this.activeAuction = {
+      id: this.auctionSeq,
+      startBlock: blockNumber,
+      decayLambdaBps: this.decayLambdaBps,
+      panicFloorBoostBps: boostBps,
+      bnbPayout: lot,
+      startTokens: startTok,
+      minTokensFloor: minFloor,
+      active: true,
+    };
+    return { ...this.activeAuction };
+  }
+
+  requiredAuctionTokens(blockNumber) {
+    const a = this.activeAuction;
+    if (!a.active) return 0n;
+    const dt = blockNumber > a.startBlock ? blockNumber - a.startBlock : 0n;
+    const xWad = evmUMul(evmUMul(dt, a.decayLambdaBps), 100_000_000_000_000n);
+    const decayFactor = expNegWad(xWad);
+    const req = evmUDiv(evmUMul(a.startTokens, decayFactor), WAD);
+
+    let effFloor = a.minTokensFloor;
+    if (this.surgeAggressionBps > 15_000n) {
+      const extraBps = ((this.surgeAggressionBps - 15_000n) * 2000n) / 15_000n;
+      if (extraBps > a.panicFloorBoostBps) {
+        let boosted = evmUDiv(evmUMul(effFloor, 10_000n + extraBps - a.panicFloorBoostBps), 10_000n);
+        if (boosted > a.startTokens) boosted = a.startTokens;
+        effFloor = boosted;
+      }
+    }
+    return req < effFloor ? effFloor : req;
+  }
+
+  /** Computes exact BNB required on AMM to yield >= `requiredNetBurn` tokens after AMM fee, buy tax & burn tax. */
+  quoteZeroCapitalBnbCost(requiredNetBurn) {
+    const grossPreBurn = ceilDiv(requiredNetBurn * 10_000n, 10_000n - this.tauBurnBps);
+    const grossAmmOut = ceilDiv(grossPreBurn * 10_000n, 10_000n - this.tauBuyBps);
+    if (grossAmmOut >= this.lpTokens) return null;
+    const bnbInAfterFee = ceilDiv(this.lpWbnb * grossAmmOut, this.lpTokens - grossAmmOut);
+    const bnbSpent = ceilDiv(bnbInAfterFee * 10_000n, 10_000n - this.ammFeeBps);
+    return { bnbSpent, grossAmmOut, grossPreBurn };
+  }
+
+  /** Exact mirror of `NeuroQuantumFlapVaultV3.recycleStaleAuction()` (`STALE_AUCTION_BLOCKS = 400`). */
+  recycleStaleAuction(blockNumber, gasUsed = 120_000n, gasPriceWei = 100_000_000n, baseFeeWei = 50_000_000n) {
+    const a = this.activeAuction;
+    if (!a.active) return { ok: false, error: 'AuctionNotActive' };
+    if (blockNumber < a.startBlock + STALE_AUCTION_BLOCKS) {
+      return { ok: false, error: 'AuctionNotStale' };
+    }
+    const refunded = a.bnbPayout;
+    this.activeAuction.active = false;
+    this.activeAuction.bnbPayout = 0n;
+    this.auctionFreeWei = evmUAdd(this.auctionFreeWei, refunded);
+
+    this.openBurnAuction(blockNumber);
+
+    // Gas-tank-only reimbursement capped at MAX_RECYCLE_REIMBURSE_WEI (0.001 BNB)
+    let reimburseWei = 0n;
+    if (this.gasTankWei > 0n) {
+      const effGas = gasPriceWei < dynamicReimburseGasCap(baseFeeWei) ? gasPriceWei : dynamicReimburseGasCap(baseFeeWei);
+      reimburseWei = ((gasUsed + 55_000n) * effGas * 115n) / 100n;
+      if (reimburseWei > MAX_RECYCLE_REIMBURSE_WEI) reimburseWei = MAX_RECYCLE_REIMBURSE_WEI;
+      if (reimburseWei > this.gasTankWei) reimburseWei = this.gasTankWei;
+      this.gasTankWei = evmUSub(this.gasTankWei, reimburseWei);
+      this.vaultRawBalanceWei = evmUSub(this.vaultRawBalanceWei, reimburseWei);
+    }
+    this.totalStaleRecycles += 1n;
+    return { ok: true, refunded, reimburseWei };
+  }
+
+  /**
+   * Exact transactional mirror of `NeuroQuantumFlapVaultV3.flashFillBurnAuction` with atomic rollback on revert.
+   * `callbackMode`:
+   *   - 'honest_zero_capital': buys exact required tokens out of advanced `bnbPayout` and burns them
+   *   - 'theft_underburn': burns fewer than requiredTokens (or 0) attempting to pocket `bnbPayout`
+   *   - 'double_count_default': triggers `creditBank.defaultAndBurn(expiredLoanId)` inside callback attempting to spoof burn
+   *   - 'drain_vault_balance': attempts to reduce vault balance beyond `bnbPayout`
+   */
+  flashFillBurnAuction(blockNumber, callbackMode, { expiredLoanId = null, gasCostWei = 30_000_000_000_000n } = {}) {
+    if (!this.activeAuction.active) return { ok: false, error: 'AuctionNotActive' };
+
+    // Snapshot for atomic EVM revert semantics
+    const snap = {
+      activeAuction: { ...this.activeAuction },
+      vaultRawBalanceWei: this.vaultRawBalanceWei,
+      auctionFreeWei: this.auctionFreeWei,
+      deadBalance: this.bank.deadBalance,
+      totalDefaultedTokensBurned: this.bank.totalDefaultedTokensBurned,
+      floorReserveBNB: this.bank.floorReserveBNB,
+      totalActiveDebtBNB: this.bank.totalActiveDebtBNB,
+      totalLockedCollateral: this.bank.totalLockedCollateral,
+      lpWbnb: this.lpWbnb,
+      lpTokens: this.lpTokens,
+      loanSnap: expiredLoanId && this.bank.loans.has(expiredLoanId) ? { ...this.bank.loans.get(expiredLoanId) } : null,
+    };
+
+    const revertAll = (error) => {
+      this.activeAuction = snap.activeAuction;
+      this.vaultRawBalanceWei = snap.vaultRawBalanceWei;
+      this.auctionFreeWei = snap.auctionFreeWei;
+      this.bank.deadBalance = snap.deadBalance;
+      this.bank.totalDefaultedTokensBurned = snap.totalDefaultedTokensBurned;
+      this.bank.floorReserveBNB = snap.floorReserveBNB;
+      this.bank.totalActiveDebtBNB = snap.totalActiveDebtBNB;
+      this.bank.totalLockedCollateral = snap.totalLockedCollateral;
+      this.lpWbnb = snap.lpWbnb;
+      this.lpTokens = snap.lpTokens;
+      if (expiredLoanId && snap.loanSnap) {
+        this.bank.loans.set(expiredLoanId, snap.loanSnap);
+      }
+      return { ok: false, error };
+    };
+
+    const requiredTokens = this.requiredAuctionTokens(blockNumber);
+    if (requiredTokens === 0n) return revertAll('AuctionNotActive');
+
+    const startBlk = this.activeAuction.startBlock;
+    const minFloorSnap = this.activeAuction.minTokensFloor;
+    const bnbPayout = this.activeAuction.bnbPayout;
+    const floorBefore = this.bank.provableFloorPrice();
+
+    this.activeAuction.active = false;
+    this.activeAuction.bnbPayout = 0n;
+
+    const effBefore = this.bank.effectiveCirculating();
+    const vaultBalBefore = this.vaultRawBalanceWei;
+    const defaultedBefore = this.bank.totalDefaultedTokensBurned;
+
+    // Advance `bnbPayout` to zero-capital flash receiver BEFORE receiving any tokens
+    this.vaultRawBalanceWei = evmUSub(this.vaultRawBalanceWei, bnbPayout);
+
+    let searcherSpentBnb = 0n;
+
+    if (callbackMode === 'honest_zero_capital') {
+      const q = this.quoteZeroCapitalBnbCost(requiredTokens);
+      if (!q || q.bnbSpent > bnbPayout) {
+        // Zero-capital searcher cannot afford requiredTokens out of `bnbPayout` -> cannot burn enough -> reverts!
+        return revertAll('InsufficientFlashBurn');
+      }
+      searcherSpentBnb = q.bnbSpent;
+      // Execute constant-product AMM buy with `searcherSpentBnb <= bnbPayout`
+      const bnbInAfterFee = (searcherSpentBnb * (10_000n - this.ammFeeBps)) / 10_000n;
+      const grossAmmOut = (bnbInAfterFee * this.lpTokens) / (this.lpWbnb + bnbInAfterFee);
+      const netReceived = (grossAmmOut * (10_000n - this.tauBuyBps)) / 10_000n;
+      const netBurned = (netReceived * (10_000n - this.tauBurnBps)) / 10_000n;
+      this.lpWbnb = evmUAdd(this.lpWbnb, searcherSpentBnb);
+      this.lpTokens = evmUSub(this.lpTokens, grossAmmOut);
+      this.bank.deadBalance = evmUAdd(this.bank.deadBalance, netBurned);
+    } else if (callbackMode === 'theft_underburn') {
+      // Attacker burns only 0%..95% of requiredTokens and attempts to keep full bnbPayout
+      const partialBurn = requiredTokens > 1n ? (requiredTokens * 95n) / 100n : 0n;
+      this.bank.deadBalance = evmUAdd(this.bank.deadBalance, partialBurn);
+    } else if (callbackMode === 'double_count_default') {
+      // Attacker invokes `creditBank.defaultAndBurn(expiredLoanId)` inside callback to drop `effectiveCirculating()`
+      if (expiredLoanId !== null) {
+        this.bank.defaultAndBurn(expiredLoanId);
+      }
+      // Attacker burns 0 of their own tokens, hoping defaulted burn counts as `actualBurned`
+    } else if (callbackMode === 'drain_vault_balance') {
+      // Simulate unauthorized vault balance drain beyond bnbPayout even while burning requiredTokens
+      this.bank.deadBalance = evmUAdd(this.bank.deadBalance, requiredTokens);
+      this.vaultRawBalanceWei = this.vaultRawBalanceWei > 0n ? this.vaultRawBalanceWei - 1n : 0n;
+    }
+
+    // Exact V3 anti-double-counting burn delta measurement (lines 906-912 of NeuroQuantumFlapVaultV3.sol)
+    const effAfter = this.bank.effectiveCirculating();
+    const defaultedDelta = this.bank.totalDefaultedTokensBurned - defaultedBefore;
+    const rawDrop = effBefore > effAfter ? effBefore - effAfter : 0n;
+    const actualBurned = rawDrop > defaultedDelta ? rawDrop - defaultedDelta : 0n;
+
+    if (actualBurned < requiredTokens) {
+      return revertAll('InsufficientFlashBurn');
+    }
+    if (this.vaultRawBalanceWei < vaultBalBefore - bnbPayout) {
+      return revertAll('VaultBalanceInvariantViolation');
+    }
+
+    const floorAfter = this.bank.provableFloorPrice();
+    const fillLatency = blockNumber > startBlk ? blockNumber - startBlk : 1n;
+    this.lastAuctionFillBlocks = fillLatency;
+    this.totalFlashBurnAuctions += 1n;
+    this.totalAuctionBnbPaid = evmUAdd(this.totalAuctionBnbPaid, bnbPayout);
+    this.totalAuctionTokensBurned = evmUAdd(this.totalAuctionTokensBurned, actualBurned);
+
+    const searcherNetProfitWei = bnbPayout - searcherSpentBnb - gasCostWei;
+    return {
+      ok: true,
+      bnbPayout,
+      requiredTokens,
+      minTokensFloor: minFloorSnap,
+      actualBurned,
+      effBefore,
+      effAfter,
+      floorBefore,
+      floorAfter,
+      searcherSpentBnb,
+      searcherNetProfitWei,
+      fillLatency,
+    };
+  }
+}
+
+function runSuite8_FlashDutchAuction(rng) {
+  console.log('\n[Suite 8] Zero-Capital Flash Dutch Burn Auction Zero-Leakage & Zero-Bad-Debt (2,000 rounds)...');
+  let checks = 0;
+
+  // 8A. Exact profit/loss break-even matrix across (tau_buy in {0%, 3%, 5%}) x (tau_burn in {0%, 3%, 5%}) x slippage depths
+  const TAX_LEVELS_BPS = [0n, 300n, 500n];
+  const SLIPPAGE_CASES = [
+    { label: 'deep_0.2pct_impact', lpWbnb: 25n * WAD, lotWei: 50_000_000_000_000_000n },
+    { label: 'mid_1.0pct_impact', lpWbnb: 5n * WAD, lotWei: 50_000_000_000_000_000n },
+    { label: 'thin_3.0pct_impact', lpWbnb: 1_650_000_000_000_000_000n, lotWei: 50_000_000_000_000_000n },
+    { label: 'stressed_5.0pct_impact', lpWbnb: 950_000_000_000_000_000n, lotWei: 50_000_000_000_000_000n },
+  ];
+  const GAS_COST_WEI = 30_000_000_000_000n; // ~250k gas @ 0.12 gwei
+
+  const thresholdMatrix = [];
+  for (const tauBuyBps of TAX_LEVELS_BPS) {
+    for (const tauBurnBps of TAX_LEVELS_BPS) {
+      for (const sc of SLIPPAGE_CASES) {
+        const spotPrice = 1_000_000_000_000n; // 1e-6 BNB/token
+        const sim = new FlashAuctionVaultSimulator({
+          initialFloorReserveBNB: 50n * WAD,
+          initialAuctionFreeWei: sc.lotWei,
+          initialGatlingWei: 100_000_000_000_000_000n,
+          initialGasTankWei: 20_000_000_000_000_000n,
+          totalSupply: 100_000_000n * WAD,
+          spotPriceWei: spotPrice,
+          tauBuyBps,
+          tauBurnBps,
+          lpWbnbReserveWei: sc.lpWbnb,
+          decayLambdaBps: 50n,
+          surgeAggressionBps: 12_000n,
+        });
+        const auc = sim.openBurnAuction(1000n);
+        const fairTokens = evmUDiv(evmUMul(auc.bnbPayout, WAD), spotPrice);
+
+        // Find exact first block dt where zero-capital searcher reaches net profit > 0 (or confirms stale recycle!)
+        let breakEvenDt = null;
+        let breakEvenRatioPct = null;
+        let earlyBlockRejected = false;
+        const earlyTry = sim.flashFillBurnAuction(1000n, 'honest_zero_capital', { gasCostWei: GAS_COST_WEI });
+        if (!earlyTry.ok && earlyTry.error === 'InsufficientFlashBurn') earlyBlockRejected = true;
+        assert.equal(earlyBlockRejected, true, 'At dt=0 (1.30x fairTokens), zero-capital flash fill MUST revert');
+
+        for (let dt = 1n; dt <= STALE_AUCTION_BLOCKS; dt++) {
+          const req = sim.requiredAuctionTokens(1000n + dt);
+          const q = sim.quoteZeroCapitalBnbCost(req);
+          if (q && q.bnbSpent + GAS_COST_WEI <= auc.bnbPayout) {
+            breakEvenDt = Number(dt);
+            breakEvenRatioPct = Number((req * 100_000n) / fairTokens) / 1000;
+            const fill = sim.flashFillBurnAuction(1000n + dt, 'honest_zero_capital', { gasCostWei: GAS_COST_WEI });
+            assert.equal(fill.ok, true);
+            assert(fill.searcherNetProfitWei >= 0n);
+            assert(fill.actualBurned >= auc.minTokensFloor);
+            assert(fill.effAfter < fill.effBefore);
+            assert(fill.floorAfter > fill.floorBefore);
+            assert(sim.solvencyOk());
+            break;
+          }
+        }
+
+        let staleRecycleVerified = false;
+        if (breakEvenDt === null) {
+          // Combined tax + slippage pushed break-even below minTokensFloor (85%) -> MUST NOT leak below floor; recycles at 400 blocks!
+          const preStale = sim.recycleStaleAuction(1000n + STALE_AUCTION_BLOCKS - 1n);
+          assert.equal(preStale.ok, false);
+          assert.equal(preStale.error, 'AuctionNotStale');
+          const rec = sim.recycleStaleAuction(1000n + STALE_AUCTION_BLOCKS);
+          assert.equal(rec.ok, true);
+          assert(rec.reimburseWei <= MAX_RECYCLE_REIMBURSE_WEI);
+          assert(sim.solvencyOk());
+          staleRecycleVerified = true;
+        }
+
+        // Exact closed-form zero-capital max burnable ratio at bnbPayout (before gas)
+        const bnbInAfterFee = (auc.bnbPayout * (10_000n - sim.ammFeeBps)) / 10_000n;
+        const maxGrossOut = (bnbInAfterFee * (evmUDiv(evmUMul(sc.lpWbnb, WAD), spotPrice))) / (sc.lpWbnb + bnbInAfterFee);
+        const maxNetBurn = (((maxGrossOut * (10_000n - tauBuyBps)) / 10_000n) * (10_000n - tauBurnBps)) / 10_000n;
+        const exactMaxBurnableRatioPct = Number((maxNetBurn * 100_000n) / fairTokens) / 1000;
+
+        thresholdMatrix.push({
+          tauBuyBps: Number(tauBuyBps),
+          tauBurnBps: Number(tauBurnBps),
+          slippageRegime: sc.label,
+          exactMaxBurnableRatioOfFairPct: Number(exactMaxBurnableRatioPct.toFixed(3)),
+          floorMultPct: 85.0,
+          zeroCapitalFillableAboveFloor: breakEvenDt !== null,
+          breakEvenFillBlockDt: breakEvenDt,
+          breakEvenRequiredTokensPctOfFair: breakEvenRatioPct,
+          staleRecycleAt400BlocksVerified: staleRecycleVerified,
+        });
+        checks += 4;
+      }
+    }
+  }
+
+  // 8B. 2,000 Randomized Adversarial & Normal Zero-Capital Flash Dutch Auction Rounds
+  const TOTAL_ROUNDS = 2000;
+  let profitableFills = 0;
+  let earlyUnprofitableRejects = 0;
+  let staleRecyclesVerified = 0;
+  let theftAttemptsBlocked = 0;
+  let doubleCountAttemptsBlocked = 0;
+  let balanceDrainAttemptsBlocked = 0;
+
+  let tokenTheftEvents = 0;
+  let doubleCountingExploits = 0;
+  let vaultBalanceViolations = 0;
+  let badDebtEvents = 0;
+  let floorMonotonicityViolations = 0;
+  let supplyReductionViolations = 0;
+  let floorLeakageEvents = 0;
+
+  let totalBnbPaidWei = 0n;
+  let totalTokensBurned = 0n;
+  let totalSearcherProfitWei = 0n;
+
+  for (let r = 0; r < TOTAL_ROUNDS; r++) {
+    const tauBuyBps = TAX_LEVELS_BPS[r % 3];
+    const tauBurnBps = TAX_LEVELS_BPS[Math.floor(r / 3) % 3];
+    const spotPrice = rng.nextRangeBig(10n ** 11n, 10n ** 15n);
+    const totalSupply = rng.nextRangeBig(50_000_000n, 500_000_000n) * WAD;
+    const floorReserveBNB = rng.nextRangeBig(10n * WAD, 200n * WAD);
+    const lotWei = rng.nextRangeBig(MIN_AUCTION_LOT_WEI, MAX_AUCTION_LOT_WEI);
+    // LP depth between 20x and 250x of lot size (slippage ~0.4% .. ~5%)
+    const lpMult = rng.nextRangeBig(20n, 250n);
+    const lpWbnb = lotWei * lpMult;
+    const decayLambdaBps = rng.nextRangeBig(15n, 200n);
+    const surgeAggressionBps = rng.nextRangeBig(10_000n, 25_000n);
+    const startBlk = 10_000n + BigInt(r) * 500n;
+
+    const sim = new FlashAuctionVaultSimulator({
+      initialFloorReserveBNB: floorReserveBNB,
+      initialAuctionFreeWei: lotWei,
+      initialGatlingWei: rng.nextRangeBig(20_000_000_000_000_000n, 500_000_000_000_000_000n),
+      initialGasTankWei: rng.nextRangeBig(5_000_000_000_000_000n, MAX_GAS_TANK_WEI),
+      totalSupply,
+      spotPriceWei: spotPrice,
+      tauBuyBps,
+      tauBurnBps,
+      lpWbnbReserveWei: lpWbnb,
+      decayLambdaBps,
+      surgeAggressionBps,
+    });
+
+    const auc = sim.openBurnAuction(startBlk);
+
+    // Every round first tests one adversarial vector depending on r % 4 (then proceeds to honest lifecycle!)
+    const advMode = r % 4;
+    if (advMode === 0) {
+      // Attack A: Under-burn / token-theft attempt at random dt
+      const dt = rng.nextRangeBig(0n, 300n);
+      const res = sim.flashFillBurnAuction(startBlk + dt, 'theft_underburn');
+      if (res.ok) tokenTheftEvents++;
+      else theftAttemptsBlocked++;
+      assert.equal(res.ok, false, 'Under-burn token theft MUST revert');
+      assert.equal(res.error, 'InsufficientFlashBurn');
+      assert(sim.solvencyOk());
+    } else if (advMode === 1) {
+      // Attack B: Nested CreditBank defaultAndBurn double-counting inside flash callback!
+      // Size loan collateral >= max(3x requiredTokens, 2x MIN_DEBT_PRINCIPAL_WEI) so defaulted burn exceeds requiredTokens if not subtracted!
+      const reqNow = sim.requiredAuctionTokens(startBlk + 50n);
+      const floorNow = sim.bank.provableFloorPrice();
+      const ltvNow = sim.bank.effectiveLtvBps();
+      const minColForPrincipal = ceilDiv(MIN_DEBT_PRINCIPAL_WEI * 2n * 10_000n * WAD, floorNow * ltvNow);
+      const colAmt = reqNow * 3n > minColForPrincipal ? reqNow * 3n : minColForPrincipal;
+      if (colAmt + MIN_CIRCULATING_GUARD < sim.bank.effectiveCirculating()) {
+        const loanRes = sim.bank.borrowBNB(colAmt);
+        const res = sim.flashFillBurnAuction(startBlk + 50n, 'double_count_default', { expiredLoanId: loanRes.loanId });
+        if (res.ok) doubleCountingExploits++;
+        else doubleCountAttemptsBlocked++;
+        assert.equal(res.ok, false, 'Nested CreditBank default burn MUST NOT satisfy flash burn requirement');
+        assert.equal(res.error, 'InsufficientFlashBurn');
+        assert(sim.solvencyOk());
+      }
+    } else if (advMode === 2) {
+      // Attack C: Vault balance drain attempt inside callback
+      const res = sim.flashFillBurnAuction(startBlk + 50n, 'drain_vault_balance');
+      if (res.ok) vaultBalanceViolations++;
+      else balanceDrainAttemptsBlocked++;
+      assert.equal(res.ok, false, 'Vault balance invariant violation MUST revert');
+      assert.equal(res.error, 'VaultBalanceInvariantViolation');
+      assert(sim.solvencyOk());
+    } else {
+      // Early-block unprofitable attempt (dt = 0, startTokens >= 1.15x fairTokens)
+      const res = sim.flashFillBurnAuction(startBlk, 'honest_zero_capital', { gasCostWei: GAS_COST_WEI });
+      if (res.ok) floorLeakageEvents++;
+      else earlyUnprofitableRejects++;
+      assert.equal(res.ok, false, 'Zero-capital fill at dt=0 MUST fail');
+      assert(sim.solvencyOk());
+    }
+
+    // Honest zero-capital lifecycle: find profitable fill block <= STALE_AUCTION_BLOCKS, else verify stale-400 recycle
+    let filled = false;
+    // Binary/coarse scan over dt in [1..400] for fast exact execution
+    let lo = 1n;
+    let hi = STALE_AUCTION_BLOCKS;
+    const reqAtMax = sim.requiredAuctionTokens(startBlk + hi);
+    const qAtMax = sim.quoteZeroCapitalBnbCost(reqAtMax);
+
+    if (qAtMax && qAtMax.bnbSpent + GAS_COST_WEI <= auc.bnbPayout) {
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1n;
+        const reqM = sim.requiredAuctionTokens(startBlk + mid);
+        const qM = sim.quoteZeroCapitalBnbCost(reqM);
+        if (qM && qM.bnbSpent + GAS_COST_WEI <= auc.bnbPayout) {
+          hi = mid;
+        } else {
+          lo = mid + 1n;
+        }
+      }
+      const fill = sim.flashFillBurnAuction(startBlk + lo, 'honest_zero_capital', { gasCostWei: GAS_COST_WEI });
+      assert.equal(fill.ok, true);
+      if (fill.actualBurned < fill.minTokensFloor) floorLeakageEvents++;
+      if (fill.effAfter >= fill.effBefore) supplyReductionViolations++;
+      if (fill.floorAfter <= fill.floorBefore) floorMonotonicityViolations++;
+      if (!sim.solvencyOk()) vaultBalanceViolations++;
+      if (sim.bank.floorReserveBNB <= 0n) badDebtEvents++;
+
+      assert(fill.actualBurned >= fill.minTokensFloor, 'Must never burn below minTokensFloor');
+      assert(fill.effAfter < fill.effBefore, 'Effective supply MUST strictly decrease');
+      assert(fill.floorAfter > fill.floorBefore, 'Floor price MUST strictly rise on flash burn');
+      assert(sim.solvencyOk(), 'Vault & CreditBank solvency invariant violated');
+
+      profitableFills++;
+      totalBnbPaidWei += fill.bnbPayout;
+      totalTokensBurned += fill.actualBurned;
+      totalSearcherProfitWei += fill.searcherNetProfitWei;
+      filled = true;
+    }
+
+    if (!filled) {
+      const tooEarly = sim.recycleStaleAuction(startBlk + STALE_AUCTION_BLOCKS - 1n);
+      assert.equal(tooEarly.ok, false);
+      assert.equal(tooEarly.error, 'AuctionNotStale');
+      const rec = sim.recycleStaleAuction(startBlk + STALE_AUCTION_BLOCKS);
+      assert.equal(rec.ok, true);
+      assert(rec.reimburseWei <= MAX_RECYCLE_REIMBURSE_WEI);
+      if (!sim.solvencyOk()) vaultBalanceViolations++;
+      assert(sim.solvencyOk());
+      staleRecyclesVerified++;
+    }
+
+    checks += 6;
+  }
+
+  assert.equal(tokenTheftEvents, 0);
+  assert.equal(doubleCountingExploits, 0);
+  assert.equal(vaultBalanceViolations, 0);
+  assert.equal(badDebtEvents, 0);
+  assert.equal(floorMonotonicityViolations, 0);
+  assert.equal(supplyReductionViolations, 0);
+  assert.equal(floorLeakageEvents, 0);
+  assert(profitableFills >= 1000, `Expected >= 1,000 profitable zero-capital fills, got ${profitableFills}`);
+  assert(staleRecyclesVerified >= 50, `Expected >= 50 stale-400 recycles under high friction/panic boost, got ${staleRecyclesVerified}`);
+  assert(totalBnbPaidWei > 0n && totalTokensBurned > 0n);
+
+  console.log(
+    `  [PASS] 2,000 rounds (${profitableFills} zero-cap fills + ${staleRecyclesVerified} stale-400 recycles) | blocked: ${theftAttemptsBlocked} theft, ${doubleCountAttemptsBlocked} double-count, ${balanceDrainAttemptsBlocked} drain | 0 theft, 0 double-counting, 0 bad debt, 0 floor drops`,
+  );
+
+  return {
+    pass: true,
+    checksExecuted: checks,
+    roundsTotal: TOTAL_ROUNDS,
+    staleAuctionBlocksAligned: Number(STALE_AUCTION_BLOCKS),
+    taxLevelsTestedBps: TAX_LEVELS_BPS.map(Number),
+    profitableZeroCapitalFills: profitableFills,
+    staleAuctionRecyclesAt400Blocks: staleRecyclesVerified,
+    earlyUnprofitableAttemptsRejected: earlyUnprofitableRejects,
+    underBurnTheftAttemptsBlocked: theftAttemptsBlocked,
+    creditBankDoubleCountAttemptsBlocked: doubleCountAttemptsBlocked,
+    vaultBalanceDrainAttemptsBlocked: balanceDrainAttemptsBlocked,
+    tokenTheftEvents,
+    doubleCountingExploits,
+    vaultBalanceInvariantViolations: vaultBalanceViolations,
+    badDebtOrShortfallEvents: badDebtEvents,
+    floorMonotonicityViolations,
+    supplyReductionViolations,
+    arbitrageLeakageBelowFloorEvents: floorLeakageEvents,
+    totalAuctionBnbPaidBNB: formatBnb(totalBnbPaidWei, 6),
+    totalAuctionTokensBurnedWhole: (totalTokensBurned / WAD).toString(),
+    totalZeroCapitalSearcherProfitBNB: formatBnb(totalSearcherProfitWei, 6),
+    taxSlippageBreakEvenMatrix: thresholdMatrix,
+  };
+}
+
+// ============================================================================
+// SUITE 9 (NEW V3): PancakeSwap V3 `sqrtPriceX96` Fixed-Point Precision (5,000 Samples)
+//                   + User-Level PQ Vault Lock Zero-Debt / Debt-Bearing Mixed Solvency
+// ============================================================================
+function runSuite9_V3SqrtPriceAndPQVaultLock(rng) {
+  console.log('\n[Suite 9] V3 sqrtPriceX96 Fixed-Point Precision (5,000 samples) + Mixed PQ Vault Lock Solvency...');
+  let checks = 0;
+
+  // 9A. 5,000 stratified samples across 10^-12 .. 10^+6 BNB/token (18 orders of magnitude) for token0 & token1
+  const SQRT_SAMPLES_PER_ORDER = 2500;
+  const TOTAL_SQRT_SAMPLES = SQRT_SAMPLES_PER_ORDER * 2;
+  const REL_ERR_THRESHOLD_E18 = 1_000_000_000_000n; // 1e-6 * 1e18
+
+  let overflowCount = 0;
+  let zeroPrecisionCount = 0;
+  let relErrViolations = 0;
+  let maxRelErrToken0E18 = 0n;
+  let maxRelErrToken1E18 = 0n;
+  let maxRoundTripErrToken0E18 = 0n;
+  let maxRoundTripErrToken1E18 = 0n;
+
+  function verifySqrtPriceDirect(s, tokenIsToken0) {
+    let quoted;
+    try {
+      quoted = quoteV3PoolSqrtPriceX96(s, tokenIsToken0);
+    } catch {
+      overflowCount++;
+      throw new Error(`Overflow in quoteV3PoolSqrtPriceX96(s=${s}, token0=${tokenIsToken0})`);
+    }
+
+    const priceWei = quoted.priceWei;
+    if (!quoted.ok || priceWei === 0n) zeroPrecisionCount++;
+    assert(quoted.ok && priceWei > 0n, `Precision zeroed or rejected at s=${s}, token0=${tokenIsToken0}`);
+
+    // Exact arbitrary-precision rational value of `sqrtPriceX96 = s`
+    let exactNum;
+    let exactDen;
+    if (tokenIsToken0) {
+      exactNum = s * s * WAD;
+      exactDen = Q192;
+      if (s <= UINT128_MAX) {
+        assert.equal(priceWei, exactNum / exactDen, 'Exact 0-wei match with 512-bit reference');
+      }
+    } else {
+      exactNum = Q192_WAD;
+      exactDen = s * s;
+      assert.equal(priceWei, exactNum / exactDen, 'Exact 0-wei match with Q192_WAD / s^2');
+    }
+
+    const absDiffNum = absBig(priceWei * exactDen - exactNum);
+    const relErrE18 = (absDiffNum * WAD) / exactNum;
+
+    if (relErrE18 >= REL_ERR_THRESHOLD_E18) {
+      relErrViolations++;
+    }
+    assert(
+      relErrE18 < REL_ERR_THRESHOLD_E18,
+      `Rel error ${Number(relErrE18) / 1e18} >= 1e-6 at s=${s}, token0=${tokenIsToken0}`,
+    );
+
+    if (tokenIsToken0) {
+      if (relErrE18 > maxRelErrToken0E18) maxRelErrToken0E18 = relErrE18;
+    } else {
+      if (relErrE18 > maxRelErrToken1E18) maxRelErrToken1E18 = relErrE18;
+    }
+
+    checks += 3;
+    return { s, priceWei, relErrE18 };
+  }
+
+  function verifySqrtPriceSample(targetPriceWei, tokenIsToken0) {
+    let s;
+    if (tokenIsToken0) {
+      const s2Target = ceilDiv(targetPriceWei * Q192, WAD);
+      s = isqrt(s2Target);
+      if (s * s * WAD < targetPriceWei * Q192) s += 1n;
+    } else {
+      const s2Target = Q192_WAD / targetPriceWei;
+      s = isqrt(s2Target);
+      assert(s > 0n && s <= UINT128_MAX);
+    }
+
+    const res = verifySqrtPriceDirect(s, tokenIsToken0);
+    const roundTripErrE18 = (absBig(res.priceWei - targetPriceWei) * WAD) / targetPriceWei;
+    if (roundTripErrE18 >= REL_ERR_THRESHOLD_E18) relErrViolations++;
+    assert(roundTripErrE18 < REL_ERR_THRESHOLD_E18);
+    if (tokenIsToken0) {
+      if (roundTripErrE18 > maxRoundTripErrToken0E18) maxRoundTripErrToken0E18 = roundTripErrE18;
+    } else {
+      if (roundTripErrE18 > maxRoundTripErrToken1E18) maxRoundTripErrToken1E18 = roundTripErrE18;
+    }
+    return res;
+  }
+
+  // Exact decade anchors from 10^-12 BNB/token (10^6 wei) to 10^+6 BNB/token (10^24 wei)
+  const decadeAnchors = [];
+  for (let exp = 6; exp <= 24; exp += 3) {
+    const pWei = 10n ** BigInt(exp);
+    const r0 = verifySqrtPriceSample(pWei, true);
+    const r1 = verifySqrtPriceSample(pWei, false);
+    decadeAnchors.push({
+      priceBnbPerToken: `1e${exp - 18}`,
+      targetPriceWei: pWei.toString(),
+      token0_outWei: r0.priceWei.toString(),
+      token0_relErr: Number((Number(r0.relErrE18) / 1e18).toExponential(4)),
+      token1_outWei: r1.priceWei.toString(),
+      token1_relErr: Number((Number(r1.relErrE18) / 1e18).toExponential(4)),
+    });
+  }
+
+  // 2,500 direct log-uniform `sqrtPriceX96` samples per ordering spanning all 18 decades [10^-12, 10^+6] BNB/token
+  // Direct sampling in `s` exercises true non-integer fractional wei truncation across [0, 1) wei!
+  for (let i = 0; i < SQRT_SAMPLES_PER_ORDER; i++) {
+    const decade = i % 18; // 0..17 -> price in [10^(6+decade), 10^(7+decade)] wei
+    const pLo = 10n ** BigInt(6 + decade);
+    const pHi = 10n ** BigInt(7 + decade);
+
+    // tokenIsToken0 = true: s increases with price
+    let s0Lo = isqrt(ceilDiv(pLo * Q192, WAD));
+    if (s0Lo * s0Lo * WAD < pLo * Q192) s0Lo += 1n;
+    const s0Hi = isqrt((pHi * Q192) / WAD);
+    const s0 = i < 18 ? s0Lo : rng.nextRangeBig(s0Lo, s0Hi);
+    verifySqrtPriceDirect(s0, true);
+
+    // tokenIsToken0 = false: s decreases with price (s in [sqrt(Q192_WAD / pHi), sqrt(Q192_WAD / pLo)])
+    const s1Lo = isqrt(ceilDiv(Q192_WAD, pHi));
+    const s1Hi = isqrt(Q192_WAD / pLo);
+    const s1 = i < 18 ? s1Hi : rng.nextRangeBig(s1Lo, s1Hi);
+    verifySqrtPriceDirect(s1, false);
+  }
+
+  // Strict [MIN_SQRT_RATIO, MAX_SQRT_RATIO] out-of-bounds oracle overflow guard checks
+  // Including explicit sqrtPriceX96 = 1 (must return ok=false, priceWei=0 for BOTH token0 and token1!)
+  const explicitOutOfBounds = [
+    0n,
+    1n,
+    2n,
+    1000n,
+    V3_MIN_SQRT_RATIO - 1n,
+    V3_MAX_SQRT_RATIO + 1n,
+    UINT160_MAX - 1n,
+    UINT160_MAX,
+  ];
+  let outOfBoundsRejectedCount = 0;
+  let outOfBoundsLeakCount = 0;
+  for (const badS of explicitOutOfBounds) {
+    for (const isTok0 of [true, false]) {
+      const q = quoteV3PoolSqrtPriceX96(badS, isTok0);
+      if (q.ok || q.priceWei !== 0n) outOfBoundsLeakCount++;
+      else outOfBoundsRejectedCount++;
+      assert.equal(q.ok, false, `Out-of-bounds sqrtPriceX96=${badS} (token0=${isTok0}) MUST be rejected`);
+      assert.equal(q.priceWei, 0n, `Out-of-bounds sqrtPriceX96=${badS} (token0=${isTok0}) MUST return 0`);
+      checks += 2;
+    }
+  }
+  // 200 randomized out-of-bounds draws below MIN_SQRT_RATIO and above MAX_SQRT_RATIO
+  for (let i = 0; i < 100; i++) {
+    const lowBad = rng.nextRangeBig(1n, V3_MIN_SQRT_RATIO - 1n);
+    const highBad = rng.nextRangeBig(V3_MAX_SQRT_RATIO + 1n, UINT160_MAX);
+    for (const badS of [lowBad, highBad]) {
+      for (const isTok0 of [true, false]) {
+        const q = quoteV3PoolSqrtPriceX96(badS, isTok0);
+        if (q.ok || q.priceWei !== 0n) outOfBoundsLeakCount++;
+        else outOfBoundsRejectedCount++;
+        assert.equal(q.ok, false);
+        assert.equal(q.priceWei, 0n);
+        checks += 2;
+      }
+    }
+  }
+  assert.equal(outOfBoundsLeakCount, 0);
+
+  // Explicit verification of sqrtPriceX96 = 1 guard result
+  const sOneTok0 = quoteV3PoolSqrtPriceX96(1n, true);
+  const sOneTok1 = quoteV3PoolSqrtPriceX96(1n, false);
+  assert.equal(sOneTok0.ok, false);
+  assert.equal(sOneTok0.priceWei, 0n);
+  assert.equal(sOneTok1.ok, false);
+  assert.equal(sOneTok1.priceWei, 0n);
+
+  // Valid in-bounds extreme tick boundaries + exact `s = 2^128 - 1 -> 2^128` assembly branch seam!
+  const seamBelow = quoteV3PoolSqrtPriceX96(UINT128_MAX, true).priceWei;
+  const seamAt = quoteV3PoolSqrtPriceX96(UINT128_MAX + 1n, true).priceWei;
+  assert(seamAt > seamBelow, 'tokenIsToken0=true MUST be strictly monotonic across s=2^128-1 -> 2^128 seam');
+  const maxV3TickOut = quoteV3PoolSqrtPriceX96(V3_MAX_SQRT_RATIO, true);
+  assert.equal(maxV3TickOut.ok, true);
+  assert(maxV3TickOut.priceWei > seamAt && maxV3TickOut.priceWei <= UINT256_MAX);
+  const minV3TickToken1 = quoteV3PoolSqrtPriceX96(V3_MIN_SQRT_RATIO, false);
+  assert.equal(minV3TickToken1.ok, true);
+  assert(minV3TickToken1.priceWei > 0n);
+  const maxV3TickToken1 = quoteV3PoolSqrtPriceX96(V3_MAX_SQRT_RATIO, false);
+  assert.equal(maxV3TickToken1.ok, false);
+  assert.equal(maxV3TickToken1.priceWei, 0n);
+  const s2Pow128Tok1 = quoteV3PoolSqrtPriceX96(UINT128_MAX + 1n, false);
+  assert.equal(s2Pow128Tok1.ok, false);
+  assert.equal(s2Pow128Tok1.priceWei, 0n);
+  checks += 10;
+
+  const maxRelErrOverall = Number(maxRelErrToken0E18 > maxRelErrToken1E18 ? maxRelErrToken0E18 : maxRelErrToken1E18) / 1e18;
+  assert.equal(overflowCount, 0);
+  assert.equal(zeroPrecisionCount, 0);
+  assert.equal(relErrViolations, 0);
+  assert(maxRelErrOverall > 0 && maxRelErrOverall < 1e-6);
+
+  // 9B. Mixed User-Level PQ Vault Lock Solvency Stress (1,000 scenarios, MIN_DEBT_PRINCIPAL_WEI=0.001 BNB guard,
+  //     Mode A zero-debt micro-locks & 9500-bps debt PQ Locks + 100% debt default)
+  const PQ_SOLVENCY_SCENARIOS = 1000;
+  const TAU_LEVELS_BPS = [0n, 100n, 300n, 500n, 800n, 1000n];
+
+  let totalZeroDebtPQLocksOpened = 0;
+  let totalZeroDebtMicroDustPQLocksOpened = 0;
+  let totalDebtPQLocksOpened = 0;
+  let totalDebtPQLocksAtExact9500 = 0;
+  let totalStandardLoansOpened = 0;
+  let totalDustDebtLoansBlocked = 0;
+  let dustDebtLoansAllowed = 0;
+  let totalZeroDebtDefaultProbesBlocked = 0;
+  let totalEcdsaBypassAttemptsBlocked = 0;
+  let totalDebtDefaultsProcessed = 0;
+  let totalZeroDebtPQLocksRecoveredViaPQ = 0;
+
+  let badDebtEvents = 0;
+  let zeroDebtErroneousDefaults = 0;
+  let ecdsaBypassEvents = 0;
+  let floorMonotonicityViolations = 0;
+  let reserveRatioViolations = 0;
+  let postDefaultDebtViolations = 0;
+  let collateralAccountingViolations = 0;
+  let minReserveRatioObservedPct = Infinity;
+  let minFloorGainPctForZeroDebtHolders = Infinity;
+
+  for (let s = 0; s < PQ_SOLVENCY_SCENARIOS; s++) {
+    // Half of all scenarios run at tau_burn=0 to exercise exact borrowLtvBps == 9500; half sweep tau_burn in {1..10%}
+    const tauBurnBps = s % 2 === 0 ? 0n : TAU_LEVELS_BPS[1 + (Math.floor(s / 2) % (TAU_LEVELS_BPS.length - 1))];
+    const initialReserveBNB = rng.nextRangeBig(20n * WAD, 500n * WAD);
+    const totalSupply = rng.nextRangeBig(10_000_000n, 500_000_000n) * WAD;
+    const nowTs = 1_750_000_000n;
+
+    const bank = new FloorCreditBankSimulator({
+      initialReserveBNB,
+      totalSupply,
+      tauBurnBps,
+      ltvMode: 'contract_additive',
+      capDefaultBounty: true,
+      enforceReserveRatio: true,
+    });
+
+    const floorInitial = bank.provableFloorPrice();
+    const borrowableSupply = totalSupply - MIN_CIRCULATING_GUARD;
+    const maxLtv = bank.effectiveLtvBps();
+
+    // 1) Frozen MIN_DEBT_PRINCIPAL_WEI = 0.001 ether dust-debt rejection guard:
+    //    Compute exact collateral whose grossPrincipal is strictly below 0.001 ether (both ~0.0005 BNB and exact boundary 0.001 BNB - 1 wei)
+    const boundaryColBelowMin = ((MIN_DEBT_PRINCIPAL_WEI - 1n) * 10_000n * WAD) / (floorInitial * maxLtv);
+    const halfMinCol = boundaryColBelowMin > 2n ? boundaryColBelowMin / 2n : 1n;
+    const dustTestCols = [
+      { col: halfMinCol > 0n ? halfMinCol : 1n, pkHash: 0n }, // standard dust loan
+      { col: boundaryColBelowMin > 0n ? boundaryColBelowMin : 1n, pkHash: BigInt(s + 1) * 9_000_000n + 7n }, // PQ-locked dust loan
+    ];
+    for (const dt of dustTestCols) {
+      let rejected = false;
+      try {
+        bank.borrowBNB(dt.col, { borrowLtvBps: maxLtv, pqUnlockPubKeyHash: dt.pkHash, durationSeconds: 30n * 86400n, nowTs });
+      } catch (err) {
+        if (err.message === 'LoanBelowMinimum') rejected = true;
+      }
+      if (rejected) totalDustDebtLoansBlocked++;
+      else dustDebtLoansAllowed++;
+      assert.equal(rejected, true, 'Debt loan with grossPrincipal < 0.001 ether MUST revert LoanBelowMinimum');
+      checks++;
+    }
+
+    // 2) Mode A Zero-Debt PQ Vault Lock MUST allow micro/dust collateral (1 wei / 1000 wei, implied value << 0.001 ether) with ZERO minimum threshold!
+    const microCol = s % 2 === 0 ? 1n : 1000n;
+    const microPkHash = BigInt(s + 1) * 7_000_000n + 1n;
+    const microRes = bank.borrowBNB(microCol, { borrowLtvBps: 0n, pqUnlockPubKeyHash: microPkHash, nowTs });
+    totalZeroDebtPQLocksOpened++;
+    totalZeroDebtMicroDustPQLocksOpened++;
+    checks++;
+
+    // Split remaining supply: 5%..55% into Zero-Debt PQ Vault Locks (`borrowLtvBps == 0`), rest into Debt PQ Locks (`9500 bps` / maxLtv) & standard loans
+    const remainingBorrowable = borrowableSupply - microCol;
+    const zeroDebtShareBps = rng.nextRangeBig(500n, 5500n);
+    const zeroDebtTotalCol = (remainingBorrowable * zeroDebtShareBps) / 10_000n;
+    const debtTotalCol = remainingBorrowable - zeroDebtTotalCol;
+
+    const numZeroLocks = rng.nextInt(3, 8);
+    const numDebtLocks = rng.nextInt(3, 10);
+    const zeroLockEntries = [{ loanId: microRes.loanId, col: microCol, pkHash: microPkHash }];
+    const debtLoanIds = [];
+
+    // Open Zero-Debt PQ Vault Locks (Mode A: borrowLtvBps == 0, pqUnlockPubKeyHash != 0)
+    let zeroAlloc = microCol;
+    let zeroMainAlloc = 0n;
+    for (let i = 0; i < numZeroLocks; i++) {
+      const col = i === numZeroLocks - 1 ? zeroDebtTotalCol - zeroMainAlloc : zeroDebtTotalCol / BigInt(numZeroLocks);
+      if (col === 0n) continue;
+      zeroMainAlloc += col;
+      zeroAlloc += col;
+      const pkHash = BigInt(s + 1) * 1000n + BigInt(i + 1);
+      const res = bank.borrowBNB(col, { borrowLtvBps: 0n, pqUnlockPubKeyHash: pkHash, nowTs });
+      zeroLockEntries.push({ loanId: res.loanId, col, pkHash });
+      totalZeroDebtPQLocksOpened++;
+      checks++;
+    }
+    assert.equal(bank.totalActiveDebtBNB, 0n);
+    assert.equal(bank.floorReserveBNB, initialReserveBNB);
+    assert.equal(bank.provableFloorPrice(), floorInitial);
+
+    // Open Debt-Bearing PQ Vault Locks (`borrowLtvBps == 9500` when tau=0, else `effectiveLtvBps()`) & Standard Loans
+    let debtAlloc = 0n;
+    for (let i = 0; i < numDebtLocks; i++) {
+      const col = i === numDebtLocks - 1 ? debtTotalCol - debtAlloc : debtTotalCol / BigInt(numDebtLocks);
+      if (col === 0n) continue;
+      debtAlloc += col;
+      const isPqLocked = i % 3 !== 2; // ~2/3 debt-bearing PQ Vault Locks, ~1/3 standard loans
+      const pkHash = isPqLocked ? BigInt(s + 1) * 100_000n + BigInt(i + 1) : 0n;
+      const res = bank.borrowBNB(col, { borrowLtvBps: maxLtv, pqUnlockPubKeyHash: pkHash, durationSeconds: 30n * 86400n, nowTs });
+      debtLoanIds.push({ loanId: res.loanId, isPqLocked, debtBNB: res.grossPrincipal });
+      if (isPqLocked) {
+        totalDebtPQLocksOpened++;
+        if (maxLtv === 9500n) totalDebtPQLocksAtExact9500++;
+      } else {
+        totalStandardLoansOpened++;
+      }
+
+      if (bank.floorReserveBNB <= 0n) badDebtEvents++;
+      if (!bank.reserveRatioOk()) reserveRatioViolations++;
+      const rPct = Number((bank.floorReserveBNB * 100_000n) / bank.totalFloorBacking()) / 1000;
+      if (rPct < minReserveRatioObservedPct) minReserveRatioObservedPct = rPct;
+      assert(bank.floorReserveBNB > 0n);
+      assert(bank.reserveRatioOk());
+
+      // Verify ECDSA `repayBNB` is strictly blocked on PQ-locked debt loans!
+      if (isPqLocked) {
+        let ecdsaBlocked = false;
+        try {
+          bank.repayBNB(res.loanId, res.grossPrincipal, nowTs + 100n);
+        } catch (err) {
+          if (err.message === 'PostQuantumLockActive') ecdsaBlocked = true;
+        }
+        if (!ecdsaBlocked) ecdsaBypassEvents++;
+        else totalEcdsaBypassAttemptsBlocked++;
+        assert.equal(ecdsaBlocked, true);
+      }
+      checks += 2;
+    }
+
+    // Advance far past maturity (even up to type(uint64).max) and probe defaultAndBurn on EVERY Zero-Debt PQ Vault Lock!
+    const farFutureTs = UINT64_MAX;
+    for (const zl of zeroLockEntries) {
+      let defaulted = false;
+      try {
+        bank.defaultAndBurn(zl.loanId, farFutureTs);
+        defaulted = true;
+      } catch (err) {
+        assert.equal(err.message, 'ZeroDebtVaultCannotDefault');
+        totalZeroDebtDefaultProbesBlocked++;
+      }
+      if (defaulted) zeroDebtErroneousDefaults++;
+      assert.equal(defaulted, false, 'Zero-debt PQ Vault Lock MUST NEVER be defaultable');
+      checks++;
+    }
+
+    // 100% of all debt-bearing positions (both PQ-locked 9500 bps and standard) now default!
+    const defaultTs = nowTs + 31n * 86400n;
+    for (const dl of debtLoanIds) {
+      const out = bank.defaultAndBurn(dl.loanId, defaultTs);
+      totalDebtDefaultsProcessed++;
+      if (bank.floorReserveBNB <= 0n) badDebtEvents++;
+      if (out.floorAfter <= out.floorBefore) floorMonotonicityViolations++;
+      if (!bank.reserveRatioOk()) reserveRatioViolations++;
+      const rPct = Number((bank.floorReserveBNB * 100_000n) / bank.totalFloorBacking()) / 1000;
+      if (rPct < minReserveRatioObservedPct) minReserveRatioObservedPct = rPct;
+
+      assert(bank.floorReserveBNB > 0n);
+      assert(out.floorAfter > out.floorBefore, 'Floor price MUST strictly rise on every debt default');
+      assert(bank.reserveRatioOk(), 'Cash reserve ratio >= 5% MUST hold on every debt default');
+      checks += 3;
+    }
+
+    // Post-100%-debt-default state: totalActiveDebtBNB == 0, ALL zero-debt PQ Vault Locks intact & strictly richer!
+    if (bank.totalActiveDebtBNB !== 0n) postDefaultDebtViolations++;
+    if (bank.totalLockedCollateral !== zeroAlloc) collateralAccountingViolations++;
+    assert.equal(bank.totalActiveDebtBNB, 0n);
+    assert.equal(bank.totalLockedCollateral, zeroAlloc);
+
+    const floorAfterFullDebtDefault = bank.provableFloorPrice();
+    assert(floorAfterFullDebtDefault > floorInitial);
+    const floorGainPct = Number(((floorAfterFullDebtDefault - floorInitial) * 100_000n) / floorInitial) / 1000;
+    if (floorGainPct < minFloorGainPctForZeroDebtHolders) minFloorGainPctForZeroDebtHolders = floorGainPct;
+
+    // Verify every zero-debt PQ Vault Lock holder can still unlock 100% of collateral via ML-DSA-65 `repayBNBPQ` (0 BNB)
+    for (const zl of zeroLockEntries) {
+      // ECDSA unlock must remain blocked
+      let ecdsaBlocked = false;
+      try {
+        bank.repayBNB(zl.loanId, 0n, defaultTs);
+      } catch (err) {
+        if (err.message === 'PostQuantumLockActive') ecdsaBlocked = true;
+      }
+      if (!ecdsaBlocked) ecdsaBypassEvents++;
+      else totalEcdsaBypassAttemptsBlocked++;
+      assert.equal(ecdsaBlocked, true);
+
+      // PQ unlock succeeds cleanly with 0 BNB payment and returns exact collateral
+      const unlockRes = bank.repayBNBPQ(zl.loanId, 0n, zl.pkHash, true, farFutureTs);
+      assert.equal(unlockRes.collateralReturned, zl.col);
+      assert.equal(unlockRes.debtRepaid, 0n);
+      totalZeroDebtPQLocksRecoveredViaPQ++;
+      checks += 2;
+    }
+
+    if (bank.totalLockedCollateral !== 0n) collateralAccountingViolations++;
+    assert.equal(bank.totalLockedCollateral, 0n);
+    assert.equal(bank.provableFloorPrice(), floorAfterFullDebtDefault);
+  }
+
+  assert.equal(badDebtEvents, 0);
+  assert.equal(zeroDebtErroneousDefaults, 0);
+  assert.equal(dustDebtLoansAllowed, 0);
+  assert.equal(totalDustDebtLoansBlocked, PQ_SOLVENCY_SCENARIOS * 2);
+  assert.equal(totalZeroDebtMicroDustPQLocksOpened, PQ_SOLVENCY_SCENARIOS);
+  assert.equal(ecdsaBypassEvents, 0);
+  assert.equal(floorMonotonicityViolations, 0);
+  assert.equal(reserveRatioViolations, 0);
+  assert.equal(postDefaultDebtViolations, 0);
+  assert.equal(collateralAccountingViolations, 0);
+
+  console.log(
+    `  [PASS] V3 sqrtPriceX96 (5,000 in-bounds + ${outOfBoundsRejectedCount} OOB rejected incl. s=1->0): 0 overflow, 0 zeroing, maxRelErr=${maxRelErrOverall.toExponential(4)} (<1e-6) | PQ Vault Lock (1,000 scenarios, ${totalZeroDebtPQLocksOpened} zero-debt incl. ${totalZeroDebtMicroDustPQLocksOpened} micro-dust + ${totalDebtPQLocksOpened} debt PQ locks, ${totalDustDebtLoansBlocked} dust-debt <0.001 BNB blocked): 0 bad debt, 0 zero-debt defaults, 0 floor drops`,
+  );
+
+  return {
+    pass: true,
+    checksExecuted: checks,
+    v3SqrtPriceX96Precision: {
+      samplesTotal: TOTAL_SQRT_SAMPLES,
+      samplesTokenIsToken0: SQRT_SAMPLES_PER_ORDER,
+      samplesTokenIsToken1: SQRT_SAMPLES_PER_ORDER,
+      minSqrtRatio: V3_MIN_SQRT_RATIO.toString(),
+      maxSqrtRatio: V3_MAX_SQRT_RATIO.toString(),
+      outOfBoundsRejectedCount,
+      outOfBoundsLeakCount,
+      sqrtPriceOneReturnsInvalidZero: {
+        tokenIsToken0: !sOneTok0.ok && sOneTok0.priceWei === 0n,
+        tokenIsToken1: !sOneTok1.ok && sOneTok1.priceWei === 0n,
+      },
+      priceRangeBnbPerToken: ['1e-12', '1e6'],
+      overflowCount,
+      precisionZeroingCount: zeroPrecisionCount,
+      relErrorThreshold: 1e-6,
+      relErrorViolations: relErrViolations,
+      maxRelError_tokenIsToken0: Number((Number(maxRelErrToken0E18) / 1e18).toExponential(6)),
+      maxRelError_tokenIsToken1: Number((Number(maxRelErrToken1E18) / 1e18).toExponential(6)),
+      maxRoundTripError_tokenIsToken0: Number((Number(maxRoundTripErrToken0E18) / 1e18).toExponential(6)),
+      maxRoundTripError_tokenIsToken1: Number((Number(maxRoundTripErrToken1E18) / 1e18).toExponential(6)),
+      maxRelErrorOverall: Number(maxRelErrOverall.toExponential(6)),
+      seam2Pow128MonotonicVerified: true,
+      extremeBoundaries: {
+        sZeroToken0: '0',
+        sZeroToken1: '0',
+        sOneToken0RejectedZero: '0',
+        sOneToken1RejectedZero: '0',
+        sUint128MaxToken0Wei: seamBelow.toString(),
+        s2Pow128Token0Wei: seamAt.toString(),
+        sV3MaxSqrtRatioToken0Wei: maxV3TickOut.priceWei.toString(),
+        sV3MinSqrtRatioToken1Wei: minV3TickToken1.priceWei.toString(),
+        s2Pow128Token1RejectedZero: '0',
+        sUint160MaxRejectedZero: '0',
+      },
+      decadeAnchors,
+    },
+    pqVaultLockMixedSolvency: {
+      scenariosTotal: PQ_SOLVENCY_SCENARIOS,
+      minDebtPrincipalWei: MIN_DEBT_PRINCIPAL_WEI.toString(),
+      minDebtPrincipalBNB: '0.001',
+      modeAZeroDebtMinThresholdWei: '0',
+      totalDustDebtLoansBlocked,
+      dustDebtLoansAllowed,
+      totalZeroDebtMicroDustPQLocksOpened,
+      totalZeroDebtPQLocksOpened,
+      totalDebtPQLocksOpened,
+      totalDebtPQLocksAtExact9500Bps: totalDebtPQLocksAtExact9500,
+      totalStandardDebtLoansOpened: totalStandardLoansOpened,
+      totalZeroDebtDefaultProbesBlocked,
+      totalEcdsaBypassAttemptsBlocked,
+      totalDebtDefaultsProcessed,
+      totalZeroDebtPQLocksRecoveredViaPQ,
+      badDebtOrShortfallEvents: badDebtEvents,
+      zeroDebtErroneousDefaults,
+      ecdsaBypassEvents,
+      floorMonotonicityViolations,
+      minReserveRatio5PctViolations: reserveRatioViolations,
+      postDefaultNonZeroDebtViolations: postDefaultDebtViolations,
+      collateralAccountingViolations,
+      minCashReserveRatioObservedPct: Number(minReserveRatioObservedPct.toFixed(4)),
+      minFloorPriceGainPctForZeroDebtHolders: Number(minFloorGainPctForZeroDebtHolders.toFixed(4)),
+    },
+  };
+}
+
+// ============================================================================
 // MAIN ORCHESTRATOR
 // ============================================================================
 function main() {
   const startedMs = Date.now();
   console.log('================================================================================');
-  console.log(' SYNAPSE-PQ27 (NeuroQuantumFlapVaultV2) — Formal Mathematical Verification Suite');
+  console.log(' SynapseQ V3 (NeuroQuantumFlapVaultV3) — Property-Based 256-Bit Arithmetic Suite');
   console.log(' Arithmetic: 100% Exact 256-bit BigInt EVM Emulation (Zero Float in EVM Paths)');
   console.log('================================================================================');
 
@@ -2190,47 +3940,69 @@ function main() {
   const suite4 = runSuite4_FrictionArbitrage();
   const suite5 = runSuite5_GasAndKeeperGate(rng);
   const suite6 = runSuite6_FlashLoanAntiPoisoning(rng, initialWeightsPacked);
+  const suite7 = runSuite7_TwoStageGeometricEma(rng);
+  const suite8 = runSuite8_FlashDutchAuction(rng);
+  const suite9 = runSuite9_V3SqrtPriceAndPQVaultLock(rng);
 
-  const suites = [suite1, suite2, suite3, suite4, suite5, suite6];
+  const suites = [suite1, suite2, suite3, suite4, suite5, suite6, suite7, suite8, suite9];
   const suitesPassed = suites.filter((s) => s.pass).length;
   const totalChecks = suites.reduce((acc, s) => acc + s.checksExecuted, 0);
   const elapsedMs = Date.now() - startedMs;
 
   const report = {
-    schema: 'SYNAPSE-PQ27-PROPERTY-TESTS-V2',
-    project: 'NeuroQuantumFlapVaultV2 (SYNAPSE-PQ27)',
+    schema: 'SYNAPSE-Q-V3-PROPERTY-TESTS',
+    project: 'SynapseQ V3 (NeuroQuantumFlapVaultV3 + SynapseFloorCreditBank + YulActorCriticBrain)',
+    methodology: 'property-based 256-bit arithmetic testing',
     generatedAtUtc: new Date().toISOString(),
     nodeVersion: process.version,
     elapsedMs,
-    arithmeticModel: 'Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256 + Yul sdiv/sar/signextend)',
+    arithmeticModel:
+      'Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256, 512-bit mulmod assembly, Yul sdiv/sar/signextend)',
     prng: 'SplitMix64 (BigInt, deterministic seed=20270517)',
     sourceContractsMirrored: [
       'contracts/lib/SynapseMathLib.sol',
+      'contracts/lib/SynapseSchemaLib.sol',
       'contracts/YulActorCriticBrain.sol',
-      'contracts/NeuroQuantumFlapVaultV2.sol',
+      'contracts/SynapseFloorCreditBank.sol',
+      'contracts/NeuroQuantumFlapVaultV3.sol',
       'scripts/keeper.mjs',
     ],
+    frozenConstantsAligned: {
+      STALE_AUCTION_BLOCKS: Number(STALE_AUCTION_BLOCKS),
+      MIN_CONFIRM_BLOCKS: Number(MIN_CONFIRM_BLOCKS),
+      MAX_OBS_AGE_BLOCKS: Number(MAX_OBS_AGE_BLOCKS),
+      MAX_STAGE2_STEPS: Number(MAX_STAGE2_STEPS),
+      MIN_SQRT_RATIO: V3_MIN_SQRT_RATIO.toString(),
+      MAX_SQRT_RATIO: V3_MAX_SQRT_RATIO.toString(),
+      MIN_DEBT_PRINCIPAL_WEI: MIN_DEBT_PRINCIPAL_WEI.toString(),
+      MIN_RESERVE_RATIO_BPS: Number(MIN_RESERVE_RATIO_BPS),
+    },
     weightsArtifactUsed: 'artifacts/initial-weights.json',
     overallPass: suitesPassed === suites.length,
     suitesPassed,
     suitesTotal: suites.length,
-    totalAdversarialChecks: totalChecks,
+    totalPropertyAssertions: totalChecks,
     suite1_pade44_expNegWad: suite1,
     suite2_sdiv_vs_sar_and_actor_antisaturation: suite2,
     suite3_bankrun_default_conservation: suite3,
     suite4_friction_adjusted_arbitrage: suite4,
     suite5_dynamic_gas_and_keeper_profit_gate: suite5,
     suite6_single_block_flashloan_antipoisoning: suite6,
+    suite7_two_stage_geometric_ema_oracle: suite7,
+    suite8_zero_capital_flash_dutch_auction: suite8,
+    suite9_v3_sqrtPriceX96_and_pq_vault_lock_solvency: suite9,
   };
 
-  assert.equal(report.overallPass, true, 'All 6 property-based arithmetic test suites must pass');
+  assert.equal(report.overallPass, true, 'All 9 property-based 256-bit arithmetic test suites must pass');
 
   fs.mkdirSync(path.dirname(OUTPUT_METRICS_PATH), { recursive: true });
   fs.writeFileSync(OUTPUT_METRICS_PATH, JSON.stringify(report, null, 2) + '\n', 'utf8');
 
   console.log('\n================================================================================');
-  console.log(` ALL ${suitesPassed}/${suites.length} FORMAL INVARIANT SUITES PASSED (${totalChecks.toLocaleString()} exact BigInt checks in ${elapsedMs}ms)`);
-  console.log(` Report written -> ${OUTPUT_METRICS_PATH}`);
+  console.log(
+    ` ALL ${suitesPassed}/${suites.length} PROPERTY-BASED 256-BIT ARITHMETIC SUITES PASSED (${totalChecks.toLocaleString()} exact BigInt assertions in ${elapsedMs}ms)`,
+  );
+  console.log(` Metrics written -> ${OUTPUT_METRICS_PATH}`);
   console.log('================================================================================');
 }
 

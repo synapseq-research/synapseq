@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
  * Deterministic Standard-JSON-Input & Reproducibility Manifest Generator
- * for SYNAPSE-PQ27 (`NeuroQuantumFlapVaultV2`) on BNB Smart Chain Mainnet (chainId = 56).
+ * for SynapseQ V3 (5 production contracts + 2 libraries) on BNB Smart Chain Mainnet (chainId = 56):
+ *   - Contracts: DualPQHookeVerifier, YulActorCriticBrain, SynapseFloorCreditBank,
+ *                NeuroQuantumFlapVaultV3, SynapseUISchema
+ *   - Libraries: BscPqcAndCas20Lib, SynapseMathLib
  *
  * Outputs:
  *   1) `artifacts/verify/<ContractName>.standard-json.json` — minimal transitive-closure
@@ -9,7 +12,7 @@
  *   2) `artifacts/verify/all-production.standard-json.json` — full canonical production source tree.
  *   3) `artifacts/reproducibility-manifest.json` — cryptographic SHA-256 / Keccak-256 manifest
  *      of all sources, compiled creation/runtime bytecodes, EIP-170 24,576-byte checks,
- *      YulActorCriticBrain storage layout assertions, and live byte-for-byte recompile proofs.
+ *      YulActorCriticBrain storage layout assertions (slots 0..22), and live recompile proofs.
  *
  * Hard Locks (Zero Drift Allowed):
  *   - solc version: 0.8.30
@@ -52,6 +55,19 @@ export const LOCKED_COMPILER = Object.freeze({
   evmVersion: 'cancun',
   eip170LimitBytes: 24_576,
 });
+
+export const REQUIRED_V3_CONTRACTS = Object.freeze([
+  'DualPQHookeVerifier',
+  'YulActorCriticBrain',
+  'SynapseFloorCreditBank',
+  'NeuroQuantumFlapVaultV3',
+  'SynapseUISchema',
+]);
+
+export const REQUIRED_V3_LIBRARIES = Object.freeze([
+  'BscPqcAndCas20Lib',
+  'SynapseMathLib',
+]);
 
 const EXPECTED_BRAIN_STORAGE_SLOTS = Object.freeze({
   _w1: '0',
@@ -474,10 +490,29 @@ export function generateStandardJsonInputs() {
     throw new Error(`One or more production contracts exceed EIP-170 runtime limit (${LOCKED_COMPILER.eip170LimitBytes} B)`);
   }
 
+  for (const reqContract of REQUIRED_V3_CONTRACTS) {
+    if (!contractsManifest[reqContract] || contractsManifest[reqContract].kind !== 'deployable-contract') {
+      throw new Error(`Missing required V3 deployable production contract in build: ${reqContract}`);
+    }
+  }
+  for (const reqLib of REQUIRED_V3_LIBRARIES) {
+    if (!contractsManifest[reqLib] || contractsManifest[reqLib].kind !== 'library') {
+      throw new Error(`Missing required V3 production library in build: ${reqLib}`);
+    }
+  }
+  if (!brainStorageCheck || !brainStorageCheck.ok) {
+    throw new Error(
+      `YulActorCriticBrain storageLayout slots 0..22 assertion failed: ${brainStorageCheck?.reason || 'not checked'}`,
+    );
+  }
+
+  const deployableCount = Object.values(contractsManifest).filter((c) => c.kind === 'deployable-contract').length;
+  const libraryCount = Object.values(contractsManifest).filter((c) => c.kind === 'library').length;
+
   const deterministicCore = {
-    schema: 'SYNAPSE-PQ27-REPRODUCIBILITY-MANIFEST-V1',
+    schema: 'SYNAPSE-Q-V3-REPRODUCIBILITY-MANIFEST-V3',
     project: 'bsc-neuroquantum-vault-2027',
-    protocol: 'SYNAPSE-PQ27 (NeuroQuantumFlapVaultV2)',
+    protocol: 'SynapseQ V3 (NeuroQuantumFlapVaultV3 + SynapseFloorCreditBank + YulActorCriticBrain + DualPQHookeVerifier + SynapseUISchema)',
     chain: {
       name: 'BNB Smart Chain Mainnet',
       chainId: 56,
@@ -511,6 +546,12 @@ export function generateStandardJsonInputs() {
       sha256: sha256Hex(allProdStdJsonStr),
       sourceCount: sourceNames.length,
     },
+    inventory: {
+      requiredContracts: [...REQUIRED_V3_CONTRACTS],
+      requiredLibraries: [...REQUIRED_V3_LIBRARIES],
+      deployableContractCount: deployableCount,
+      libraryCount,
+    },
     checks: {
       eip170LimitBytes: LOCKED_COMPILER.eip170LimitBytes,
       allWithinEip170,
@@ -537,15 +578,22 @@ if (isMain) {
   try {
     const manifest = generateStandardJsonInputs();
     console.log(
-      `SYNAPSE-PQ27 Reproducible Standard-JSON Build OK | solc ${manifest.compiler.bscscanV2CompilerVersion} | viaIR=${manifest.compiler.settings.viaIR} | optimizer=${manifest.compiler.settings.optimizer.enabled} (runs=${manifest.compiler.settings.optimizer.runs}) | evm=${manifest.compiler.settings.evmVersion}`,
+      `SynapseQ V3 Reproducible Standard-JSON Build OK | solc ${manifest.compiler.bscscanV2CompilerVersion} | viaIR=${manifest.compiler.settings.viaIR} | optimizer=${manifest.compiler.settings.optimizer.enabled} (runs=${manifest.compiler.settings.optimizer.runs}) | evm=${manifest.compiler.settings.evmVersion}`,
     );
     console.log(`Deterministic Manifest SHA-256: ${manifest.deterministicManifestSha256}`);
-    console.log(`Production Sources Hashed:      ${Object.keys(manifest.sources).length}`);
+    console.log(
+      `Production Inventory:           ${manifest.inventory.deployableContractCount} contracts + ${manifest.inventory.libraryCount} libraries (${Object.keys(manifest.sources).length} source files)`,
+    );
+    console.log(
+      `Brain Storage Layout (0..22):   OK (${Object.entries(manifest.checks.brainStorageLayout.slots)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', ')})`,
+    );
     console.log('\nContract Reproducibility & EIP-170 Matrix:');
     for (const c of Object.values(manifest.contracts)) {
       const b = c.bytecode;
       console.log(
-        `  [OK] ${c.contractName.padEnd(26)} runtime=${String(b.runtimeBytes).padStart(5)}/${b.eip170LimitBytes} B (${String(b.eip170UtilizationPct).padStart(5)}%) | headroom=${String(b.eip170HeadroomBytes).padStart(5)} B | rtSHA256=${b.runtimeBytecodeSha256.slice(0, 14)}... | stdJson=${c.standardJsonInput.path}`,
+        `  [OK] ${c.contractName.padEnd(26)} (${c.kind === 'library' ? 'lib' : 'ctr'}) runtime=${String(b.runtimeBytes).padStart(5)}/${b.eip170LimitBytes} B (${String(b.eip170UtilizationPct).padStart(5)}%) | headroom=${String(b.eip170HeadroomBytes).padStart(5)} B | rtSHA256=${b.runtimeBytecodeSha256.slice(0, 14)}... | stdJson=${c.standardJsonInput.path}`,
       );
     }
     console.log(`\nWritten: ${path.relative(ROOT, VERIFY_DIR)}/*.standard-json.json`);

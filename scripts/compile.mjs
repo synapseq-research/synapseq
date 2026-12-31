@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Production Solidity compiler for SYNAPSE-PQ27 (`bsc-neuroquantum-vault-2027`).
- * Strictly compiles with `viaIR: false`, optimizer enabled (`runs: 200`), `evmVersion: cancun`
- * for 100% deterministic 10-second dual verification on BscScan V2 + Sourcify v2.
- * Enforces EIP-170 runtime bytecode hard limit (< 24,576 bytes) and verifies Yul storage slots.
+ * Production Solidity compiler for SynapseQ V3.
+ * Compiles with solc 0.8.30, viaIR: false, optimizer enabled (runs: 200), evmVersion: cancun
+ * for deterministic verification on BscScan V2 and Sourcify v2.
+ * Enforces EIP-170 runtime bytecode hard limit (<= 24,576 bytes) and verifies YulActorCriticBrain slots 0..22.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -93,7 +93,6 @@ const output = {
   },
 };
 
-// Save clean Standard JSON Input for BscScan V2 + Sourcify v2 verification
 const savedStandardInput = {
   language: 'Solidity',
   sources: prodSources,
@@ -112,7 +111,7 @@ const savedStandardInput = {
 fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
 fs.writeFileSync(path.join(ARTIFACTS_DIR, 'standard-json-input.json'), JSON.stringify(savedStandardInput, null, 2) + '\n');
 
-// Verify YulActorCriticBrain storage slot layout (symbolic .slot used in Yul; verify exact 15 param slots + state + anchor!)
+// Verify YulActorCriticBrain storage slots 0..22 remain exact
 const brainStorage = prodOutput.contracts?.['YulActorCriticBrain.sol']?.YulActorCriticBrain?.storageLayout?.storage || [];
 const expectedBrainSlots = {
   _w1: '0',
@@ -131,7 +130,17 @@ for (const [label, expectedSlot] of Object.entries(expectedBrainSlots)) {
     process.exit(1);
   }
 }
-console.log('Verified YulActorCriticBrain storageLayout: _w1=0..7, _b1=8, _w2=9..13, _b2=14 (15 core param slots), _hPrev=15, _xEma=16, _w2Anchor=17..21, _b2Anchor=22');
+console.log(
+  'Verified YulActorCriticBrain storageLayout slots 0..22: _w1=0..7, _b1=8, _w2=9..13, _b2=14, _hPrev=15, _xEma=16, _w2Anchor=17..21, _b2Anchor=22',
+);
+
+const REQUIRED_PROD_CONTRACTS = [
+  'DualPQHookeVerifier',
+  'YulActorCriticBrain',
+  'SynapseFloorCreditBank',
+  'NeuroQuantumFlapVaultV3',
+  'SynapseUISchema',
+];
 
 const EIP170_LIMIT = 24576;
 const summary = [];
@@ -170,6 +179,13 @@ for (const [file, contracts] of Object.entries(output.contracts || {})) {
   }
 }
 
+for (const reqName of REQUIRED_PROD_CONTRACTS) {
+  if (!summary.some((s) => s.name === reqName && !s.isTest)) {
+    console.error(`FATAL: Required V3 production contract missing from compile output: ${reqName}`);
+    process.exit(1);
+  }
+}
+
 console.log(`\nProduction compile time (viaIR=false, runs=${OPTIMIZER_RUNS}): ${prodMs}ms (total ${Date.now() - t0}ms)`);
 console.log('Compiled contract sizes (EIP-170 runtime limit = 24,576 bytes):');
 let failedLimit = false;
@@ -177,7 +193,7 @@ for (const row of summary) {
   const tag = row.overLimit ? 'FAIL (>24KB!)' : row.isTest ? 'TEST' : 'OK';
   if (row.overLimit) failedLimit = true;
   console.log(
-    `  [${tag.padEnd(4)}] ${row.name.padEnd(28)} runtime=${String(row.runtimeBytes).padStart(6)} B  creation=${String(row.creationBytes).padStart(6)} B  (${row.file})`,
+    `  [${tag.padEnd(4)}] ${row.name.padEnd(32)} runtime=${String(row.runtimeBytes).padStart(6)} B  creation=${String(row.creationBytes).padStart(6)} B  (${row.file})`,
   );
 }
 

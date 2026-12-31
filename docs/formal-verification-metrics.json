@@ -1,26 +1,39 @@
 {
-  "schema": "SYNAPSE-PQ27-PROPERTY-TESTS-V2",
-  "project": "NeuroQuantumFlapVaultV2 (SYNAPSE-PQ27)",
-  "generatedAtUtc": "2026-12-31T15:33:49.829Z",
+  "schema": "SYNAPSE-Q-V3-PROPERTY-TESTS",
+  "project": "SynapseQ V3 (NeuroQuantumFlapVaultV3 + SynapseFloorCreditBank + YulActorCriticBrain)",
+  "methodology": "property-based 256-bit arithmetic testing",
+  "generatedAtUtc": "2026-12-31T18:01:49.067Z",
   "nodeVersion": "v23.11.1",
-  "elapsedMs": 6791,
-  "arithmeticModel": "Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256 + Yul sdiv/sar/signextend)",
+  "elapsedMs": 8980,
+  "arithmeticModel": "Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256, 512-bit mulmod assembly, Yul sdiv/sar/signextend)",
   "prng": "SplitMix64 (BigInt, deterministic seed=20270517)",
   "sourceContractsMirrored": [
     "contracts/lib/SynapseMathLib.sol",
+    "contracts/lib/SynapseSchemaLib.sol",
     "contracts/YulActorCriticBrain.sol",
-    "contracts/NeuroQuantumFlapVaultV2.sol",
+    "contracts/SynapseFloorCreditBank.sol",
+    "contracts/NeuroQuantumFlapVaultV3.sol",
     "scripts/keeper.mjs"
   ],
+  "frozenConstantsAligned": {
+    "STALE_AUCTION_BLOCKS": 400,
+    "MIN_CONFIRM_BLOCKS": 6,
+    "MAX_OBS_AGE_BLOCKS": 32,
+    "MAX_STAGE2_STEPS": 4,
+    "MIN_SQRT_RATIO": "4295128739",
+    "MAX_SQRT_RATIO": "1461446703485210103287273052203988822378723970342",
+    "MIN_DEBT_PRINCIPAL_WEI": "1000000000000000",
+    "MIN_RESERVE_RATIO_BPS": 500
+  },
   "weightsArtifactUsed": "artifacts/initial-weights.json",
   "overallPass": true,
-  "suitesPassed": 6,
-  "suitesTotal": 6,
-  "totalAdversarialChecks": 286736,
+  "suitesPassed": 9,
+  "suitesTotal": 9,
+  "totalPropertyAssertions": 434610,
   "suite1_pade44_expNegWad": {
     "pass": true,
     "checksExecuted": 24129,
-    "seamsTested": 59,
+    "seamsTested": 60,
     "cutoffSeamTested": 60,
     "seamInversions": 0,
     "k1SeamLeftWad": "500000000737272257",
@@ -325,7 +338,9 @@
   },
   "suite3_bankrun_default_conservation": {
     "pass": true,
-    "checksExecuted": 66049,
+    "checksExecuted": 102604,
+    "contractAligned": "SynapseFloorCreditBank",
+    "minReserveRatioBps": 500,
     "tauBurnLevelsBps": [
       0,
       100,
@@ -348,6 +363,7 @@
       "shortfallOrBadDebtEvents": 0,
       "floorMonotonicityViolations": 0,
       "freeReservePerCircStrictRiseViolations": 0,
+      "minReserveRatio5PctViolations": 0,
       "fullDefaultZeroDebtViolations": 0,
       "fullDefaultResidualThresholdPct": 4.5,
       "fullDefaultResidualViolations": 0,
@@ -424,6 +440,7 @@
       "shortfallOrBadDebtEvents": 0,
       "floorMonotonicityViolations": 0,
       "freeReservePerCircStrictRiseViolations": 0,
+      "minReserveRatio5PctViolations": 0,
       "fullDefaultZeroDebtViolations": 0,
       "fullDefaultResidualThresholdPct": 4.5,
       "fullDefaultResidualViolations": 0,
@@ -493,7 +510,7 @@
       ]
     },
     "uncappedBountyFragmentationOdeDiagnostic": {
-      "note": "Without MAX_DEFAULT_BOUNTY_WEI=0.01 BNB, sequential default surplus sums obey dB/B = 0.10 dx/x => B(x)=B(1)*x^0.10. Even in this uncapped limit, zero-bad-debt, P_floor monotonicity, and strict B_free/S_circ growth hold 100%; the contract 0.01 BNB bounty cap guarantees >= 4.5% residual reserve even under heavy loan fragmentation.",
+      "note": "Without MAX_DEFAULT_BOUNTY_WEI=0.01 BNB, sequential default surplus sums obey dB/B = 0.10 dx/x => B(x)=B(1)*x^0.10. Even in this uncapped limit, zero-bad-debt, P_floor monotonicity, and strict B_free/S_circ growth hold 100%; the contract 0.01 BNB bounty cap and 5% cash reserve guard keep residual reserve >= 4.5% under heavy fragmentation.",
       "chunks": 50,
       "uncappedResidualPct": 3.284,
       "zeroBadDebtHeld": true,
@@ -847,7 +864,7 @@
           "maxVaultPayoutBNB": "0.00600000",
           "profitRatioPct": 50,
           "keeperAction": "SLEEP_ZERO_LOSS",
-          "attackerForcedNetPnlBNB": "-0.00600000"
+          "forcedCallerNetPnlBNB": "-0.00600000"
         },
         {
           "gasPriceGwei": "100",
@@ -856,7 +873,7 @@
           "maxVaultPayoutBNB": "0.00600000",
           "profitRatioPct": 25,
           "keeperAction": "SLEEP_ZERO_LOSS",
-          "attackerForcedNetPnlBNB": "-0.01800000"
+          "forcedCallerNetPnlBNB": "-0.01800000"
         },
         {
           "gasPriceGwei": "200",
@@ -865,7 +882,7 @@
           "maxVaultPayoutBNB": "0.00600000",
           "profitRatioPct": 12.5,
           "keeperAction": "SLEEP_ZERO_LOSS",
-          "attackerForcedNetPnlBNB": "-0.04200000"
+          "forcedCallerNetPnlBNB": "-0.04200000"
         },
         {
           "gasPriceGwei": "500",
@@ -874,7 +891,7 @@
           "maxVaultPayoutBNB": "0.00600000",
           "profitRatioPct": 5,
           "keeperAction": "SLEEP_ZERO_LOSS",
-          "attackerForcedNetPnlBNB": "-0.11400000"
+          "forcedCallerNetPnlBNB": "-0.11400000"
         }
       ]
     },
@@ -996,6 +1013,668 @@
           "smoothedSlippageDeltaBps": 28
         }
       }
+    }
+  },
+  "suite7_two_stage_geometric_ema_oracle": {
+    "pass": true,
+    "checksExecuted": 22024,
+    "frozenOracleParameters": {
+      "minConfirmBlocks": 6,
+      "maxObsAgeBlocks": 32,
+      "maxStage2Steps": 4,
+      "maxStage2SingleConfirmUpMult": 1.215506,
+      "maxStage2SingleConfirmDownMult": 0.814506,
+      "forceClearObsAfterStage2": true
+    },
+    "scenariosTotal": 5000,
+    "antiManipulationScenarios": 2500,
+    "stale35PlusBlockExpiryTestsRun": 500,
+    "twoBlockFrontRunTestsRun": 2500,
+    "postStage2ChainedTestsRun": 500,
+    "singleStepAttackBoundPct": 5,
+    "maxSingleStepAttackMovePct": 5,
+    "maxMinAnchorExcessAboveObsWei": "0",
+    "manipulationViolations": 0,
+    "staleObs35BlockExpiryViolations": 0,
+    "twoBlockFrontRunViolations": 0,
+    "sub6BlockPrematureViolations": 0,
+    "postStage2ClearViolations": 0,
+    "chainedFlashViolations": 0,
+    "minAnchorExcessViolations": 0,
+    "flashRevertResetViolations": 0,
+    "sustainedConvergenceScenarios": 2500,
+    "v3StrictlyBeatV2Count": 2500,
+    "convergenceViolations": 0,
+    "maxStage2StepsObserved": 4,
+    "v3AverageStage2Rounds": 1.56,
+    "v3AverageTxsTo1PctTol": 6.73,
+    "v2AverageTxsTo1PctTol": 15.11,
+    "v2AverageTxsTo2PctTol": 12.72,
+    "canonicalConvergenceBenchmarks": {
+      "sustained_plus_54pct": {
+        "targetMultPct": 54,
+        "v3Stage2ConfirmRounds": 2,
+        "v3TotalTxsTo1PctTol": 4,
+        "v3BlocksElapsedTo1PctTol": 14,
+        "v3TotalTxsToExact0Bps": 4,
+        "v3BlocksElapsedToExact0Bps": 14,
+        "v3ResidualErrorBps": 0,
+        "v2TxsToReach2PctTol": 13,
+        "v2TxsToReach1PctTol": 15,
+        "txSpeedupVsV2_1PctTol": 3.75
+      },
+      "sustained_minus_40pct": {
+        "targetMultPct": -40,
+        "v3Stage2ConfirmRounds": 2,
+        "v3TotalTxsTo1PctTol": 4,
+        "v3BlocksElapsedTo1PctTol": 14,
+        "v3TotalTxsToExact0Bps": 4,
+        "v3BlocksElapsedToExact0Bps": 14,
+        "v3ResidualErrorBps": 0,
+        "v2TxsToReach2PctTol": 15,
+        "v2TxsToReach1PctTol": 17,
+        "txSpeedupVsV2_1PctTol": 4.25
+      },
+      "sustained_plus_25pct": {
+        "targetMultPct": 25,
+        "v3Stage2ConfirmRounds": 1,
+        "v3TotalTxsTo1PctTol": 2,
+        "v3BlocksElapsedTo1PctTol": 7,
+        "v3TotalTxsToExact0Bps": 2,
+        "v3BlocksElapsedToExact0Bps": 7,
+        "v3ResidualErrorBps": 0,
+        "v2TxsToReach2PctTol": 9,
+        "v2TxsToReach1PctTol": 11,
+        "txSpeedupVsV2_1PctTol": 5.5
+      },
+      "sustained_minus_20pct": {
+        "targetMultPct": -20,
+        "v3Stage2ConfirmRounds": 1,
+        "v3TotalTxsTo1PctTol": 2,
+        "v3BlocksElapsedTo1PctTol": 7,
+        "v3TotalTxsToExact0Bps": 2,
+        "v3BlocksElapsedToExact0Bps": 7,
+        "v3ResidualErrorBps": 0,
+        "v2TxsToReach2PctTol": 9,
+        "v2TxsToReach1PctTol": 12,
+        "txSpeedupVsV2_1PctTol": 6
+      },
+      "sustained_plus_80pct": {
+        "targetMultPct": 80,
+        "v3Stage2ConfirmRounds": 2,
+        "v3TotalTxsTo1PctTol": 12,
+        "v3BlocksElapsedTo1PctTol": 27,
+        "v3TotalTxsToExact0Bps": null,
+        "v3BlocksElapsedToExact0Bps": null,
+        "v3ResidualErrorBps": 95,
+        "v2TxsToReach2PctTol": 16,
+        "v2TxsToReach1PctTol": 19,
+        "txSpeedupVsV2_1PctTol": 1.58
+      },
+      "sustained_minus_45pct": {
+        "targetMultPct": -45,
+        "v3Stage2ConfirmRounds": 2,
+        "v3TotalTxsTo1PctTol": 12,
+        "v3BlocksElapsedTo1PctTol": 22,
+        "v3TotalTxsToExact0Bps": null,
+        "v3BlocksElapsedToExact0Bps": null,
+        "v3ResidualErrorBps": 88,
+        "v2TxsToReach2PctTol": 17,
+        "v2TxsToReach1PctTol": 19,
+        "txSpeedupVsV2_1PctTol": 1.58
+      }
+    }
+  },
+  "suite8_zero_capital_flash_dutch_auction": {
+    "pass": true,
+    "checksExecuted": 12144,
+    "roundsTotal": 2000,
+    "staleAuctionBlocksAligned": 400,
+    "taxLevelsTestedBps": [
+      0,
+      300,
+      500
+    ],
+    "profitableZeroCapitalFills": 1472,
+    "staleAuctionRecyclesAt400Blocks": 528,
+    "earlyUnprofitableAttemptsRejected": 500,
+    "underBurnTheftAttemptsBlocked": 500,
+    "creditBankDoubleCountAttemptsBlocked": 500,
+    "vaultBalanceDrainAttemptsBlocked": 500,
+    "tokenTheftEvents": 0,
+    "doubleCountingExploits": 0,
+    "vaultBalanceInvariantViolations": 0,
+    "badDebtOrShortfallEvents": 0,
+    "floorMonotonicityViolations": 0,
+    "supplyReductionViolations": 0,
+    "arbitrageLeakageBelowFloorEvents": 0,
+    "totalAuctionBnbPaidBNB": "184.823699",
+    "totalAuctionTokensBurnedWhole": "2069377",
+    "totalZeroCapitalSearcherProfitBNB": "0.956239",
+    "taxSlippageBreakEvenMatrix": [
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 0,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 99.551,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 54,
+        "breakEvenRequiredTokensPctOfFair": 99.239,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 0,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 98.764,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 56,
+        "breakEvenRequiredTokensPctOfFair": 98.251,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 0,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 96.823,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 60,
+        "breakEvenRequiredTokensPctOfFair": 96.306,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 0,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 94.774,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 64,
+        "breakEvenRequiredTokensPctOfFair": 94.399,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 300,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 96.564,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 60,
+        "breakEvenRequiredTokensPctOfFair": 96.306,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 300,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 95.801,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 62,
+        "breakEvenRequiredTokensPctOfFair": 95.348,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 300,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 93.918,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 66,
+        "breakEvenRequiredTokensPctOfFair": 93.46,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 300,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.931,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 500,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 94.573,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 64,
+        "breakEvenRequiredTokensPctOfFair": 94.399,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 500,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 93.826,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 66,
+        "breakEvenRequiredTokensPctOfFair": 93.46,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 500,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.982,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 0,
+        "tauBurnBps": 500,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 90.035,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 74,
+        "breakEvenRequiredTokensPctOfFair": 89.795,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 0,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 96.564,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 60,
+        "breakEvenRequiredTokensPctOfFair": 96.306,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 0,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 95.801,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 62,
+        "breakEvenRequiredTokensPctOfFair": 95.348,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 0,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 93.918,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 66,
+        "breakEvenRequiredTokensPctOfFair": 93.46,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 0,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.931,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 300,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 93.667,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 66,
+        "breakEvenRequiredTokensPctOfFair": 93.46,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 300,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 92.927,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 68,
+        "breakEvenRequiredTokensPctOfFair": 92.53,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 300,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.101,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 72,
+        "breakEvenRequiredTokensPctOfFair": 90.697,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 300,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 89.173,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 76,
+        "breakEvenRequiredTokensPctOfFair": 88.901,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 500,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.736,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 500,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.011,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 72,
+        "breakEvenRequiredTokensPctOfFair": 90.697,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 500,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 89.222,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 76,
+        "breakEvenRequiredTokensPctOfFair": 88.901,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 300,
+        "tauBurnBps": 500,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 87.334,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 80,
+        "breakEvenRequiredTokensPctOfFair": 87.141,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 0,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 94.573,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 64,
+        "breakEvenRequiredTokensPctOfFair": 94.399,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 0,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 93.826,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 66,
+        "breakEvenRequiredTokensPctOfFair": 93.46,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 0,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.982,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 0,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 90.035,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 74,
+        "breakEvenRequiredTokensPctOfFair": 89.795,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 300,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.736,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 70,
+        "breakEvenRequiredTokensPctOfFair": 91.609,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 300,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 91.011,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 72,
+        "breakEvenRequiredTokensPctOfFair": 90.697,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 300,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 89.222,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 76,
+        "breakEvenRequiredTokensPctOfFair": 88.901,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 300,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 87.334,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 80,
+        "breakEvenRequiredTokensPctOfFair": 87.141,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 500,
+        "slippageRegime": "deep_0.2pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 89.845,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 75,
+        "breakEvenRequiredTokensPctOfFair": 89.347,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 500,
+        "slippageRegime": "mid_1.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 89.135,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 76,
+        "breakEvenRequiredTokensPctOfFair": 88.901,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 500,
+        "slippageRegime": "thin_3.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 87.383,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 80,
+        "breakEvenRequiredTokensPctOfFair": 87.141,
+        "staleRecycleAt400BlocksVerified": false
+      },
+      {
+        "tauBuyBps": 500,
+        "tauBurnBps": 500,
+        "slippageRegime": "stressed_5.0pct_impact",
+        "exactMaxBurnableRatioOfFairPct": 85.533,
+        "floorMultPct": 85,
+        "zeroCapitalFillableAboveFloor": true,
+        "breakEvenFillBlockDt": 84,
+        "breakEvenRequiredTokensPctOfFair": 85.416,
+        "staleRecycleAt400BlocksVerified": false
+      }
+    ]
+  },
+  "suite9_v3_sqrtPriceX96_and_pq_vault_lock_solvency": {
+    "pass": true,
+    "checksExecuted": 77151,
+    "v3SqrtPriceX96Precision": {
+      "samplesTotal": 5000,
+      "samplesTokenIsToken0": 2500,
+      "samplesTokenIsToken1": 2500,
+      "minSqrtRatio": "4295128739",
+      "maxSqrtRatio": "1461446703485210103287273052203988822378723970342",
+      "outOfBoundsRejectedCount": 416,
+      "outOfBoundsLeakCount": 0,
+      "sqrtPriceOneReturnsInvalidZero": {
+        "tokenIsToken0": true,
+        "tokenIsToken1": true
+      },
+      "priceRangeBnbPerToken": [
+        "1e-12",
+        "1e6"
+      ],
+      "overflowCount": 0,
+      "precisionZeroingCount": 0,
+      "relErrorThreshold": 0.000001,
+      "relErrorViolations": 0,
+      "maxRelError_tokenIsToken0": 9.222711e-7,
+      "maxRelError_tokenIsToken1": 7.968264e-7,
+      "maxRoundTripError_tokenIsToken0": 0,
+      "maxRoundTripError_tokenIsToken1": 0,
+      "maxRelErrorOverall": 9.222711e-7,
+      "seam2Pow128MonotonicVerified": true,
+      "extremeBoundaries": {
+        "sZeroToken0": "0",
+        "sZeroToken1": "0",
+        "sOneToken0RejectedZero": "0",
+        "sOneToken1RejectedZero": "0",
+        "sUint128MaxToken0Wei": "18446744073709551615999999999999999999",
+        "s2Pow128Token0Wei": "18446744073709551616000000000000000000",
+        "sV3MaxSqrtRatioToken0Wei": "340256786836388094070642339899681172762184831912720469415",
+        "sV3MinSqrtRatioToken1Wei": "340256786698763678858396856460488307819979090561464864775",
+        "s2Pow128Token1RejectedZero": "0",
+        "sUint160MaxRejectedZero": "0"
+      },
+      "decadeAnchors": [
+        {
+          "priceBnbPerToken": "1e-12",
+          "targetPriceWei": "1000000",
+          "token0_outWei": "1000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e-9",
+          "targetPriceWei": "1000000000",
+          "token0_outWei": "1000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e-6",
+          "targetPriceWei": "1000000000000",
+          "token0_outWei": "1000000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e-3",
+          "targetPriceWei": "1000000000000000",
+          "token0_outWei": "1000000000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e0",
+          "targetPriceWei": "1000000000000000000",
+          "token0_outWei": "1000000000000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000000000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e3",
+          "targetPriceWei": "1000000000000000000000",
+          "token0_outWei": "1000000000000000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000000000000000",
+          "token1_relErr": 0
+        },
+        {
+          "priceBnbPerToken": "1e6",
+          "targetPriceWei": "1000000000000000000000000",
+          "token0_outWei": "1000000000000000000000000",
+          "token0_relErr": 0,
+          "token1_outWei": "1000000000000000000000000",
+          "token1_relErr": 0
+        }
+      ]
+    },
+    "pqVaultLockMixedSolvency": {
+      "scenariosTotal": 1000,
+      "minDebtPrincipalWei": "1000000000000000",
+      "minDebtPrincipalBNB": "0.001",
+      "modeAZeroDebtMinThresholdWei": "0",
+      "totalDustDebtLoansBlocked": 2000,
+      "dustDebtLoansAllowed": 0,
+      "totalZeroDebtMicroDustPQLocksOpened": 1000,
+      "totalZeroDebtPQLocksOpened": 6478,
+      "totalDebtPQLocksOpened": 4735,
+      "totalDebtPQLocksAtExact9500Bps": 2340,
+      "totalStandardDebtLoansOpened": 1936,
+      "totalZeroDebtDefaultProbesBlocked": 6478,
+      "totalEcdsaBypassAttemptsBlocked": 11213,
+      "totalDebtDefaultsProcessed": 6671,
+      "totalZeroDebtPQLocksRecoveredViaPQ": 6478,
+      "badDebtOrShortfallEvents": 0,
+      "zeroDebtErroneousDefaults": 0,
+      "ecdsaBypassEvents": 0,
+      "floorMonotonicityViolations": 0,
+      "minReserveRatio5PctViolations": 0,
+      "postDefaultNonZeroDebtViolations": 0,
+      "collateralAccountingViolations": 0,
+      "minCashReserveRatioObservedPct": 10.009,
+      "minFloorPriceGainPctForZeroDebtHolders": 3.72
     }
   }
 }

@@ -1,13 +1,36 @@
 {
-  "timestamp": "2026-12-31T15:17:24.816Z",
+  "timestamp": "2026-12-31T17:55:46.855Z",
+  "protocol": "SynapseQ-V3",
   "chainId": 56,
   "forkRpc": "https://bsc-dataseed1.binance.org",
-  "forkBlock": 142582112,
+  "forkBlock": 142603219,
   "passed": true,
+  "contractBytecodeSizes": {
+    "DualPQHookeVerifier": {
+      "runtimeBytes": 5928,
+      "creationBytes": 6473
+    },
+    "YulActorCriticBrain": {
+      "runtimeBytes": 12728,
+      "creationBytes": 15144
+    },
+    "SynapseFloorCreditBank": {
+      "runtimeBytes": 11714,
+      "creationBytes": 12102
+    },
+    "NeuroQuantumFlapVaultV3": {
+      "runtimeBytes": 21228,
+      "creationBytes": 38774
+    },
+    "SynapseUISchema": {
+      "runtimeBytes": 16205,
+      "creationBytes": 16233
+    }
+  },
   "tests": {
     "test1_realBscPQ": {
       "pass": true,
-      "verifier": "0x5cD223B56124fFc37a271B8CE2251775EC423408"
+      "verifier": "0x758F7Ca59e79b2Dc7B78F7621fa477334211C6F1"
     },
     "test2_hookeAutoUpgrade": {
       "pass": true
@@ -16,90 +39,112 @@
       "pass": true,
       "synHash0": "0x65a549c6a3b7b9b2ec7b690b3a9a2e282dedec47af5f1142f22b5ba372cd13ad",
       "synHash1": "0xc8d9cbaa07c5da997e1fb54dca03d26605cc78c6ceaf9b66c5fc86e5d561fe02",
-      "synHash2": "0x953b42cd5c64b213cb4e4f9af839045de122e132c8402d8f78e64de3cf9377c6"
+      "synHash2": "0x953b42cd5c64b213cb4e4f9af839045de122e132c8402d8f78e64de3cf9377c6",
+      "replayCursor": 2
     },
-    "test4_flapAndPancake": {
+    "test4_flapV2AndV3": {
       "pass": true,
-      "liveFlapSpot": "37553126869",
-      "realPairAddr": "0xD1cBd7358aa7C516a782C9276640F8ABFc5D2AeA"
+      "liveFlapSpot": "43427125869",
+      "realPairAddr": "0xD0a92078D4E8641Bc5a8E25Bc6E780f5C7C1920e",
+      "v3PoolAddr": "0x17ecF5f4F8637181dDB28Aa0294239C3b9Ce2EF3",
+      "v3QuotedSpot": "49999999999"
     },
-    "test5_cgdaAuction": {
+    "test5_cgdaFlashAndRecycle": {
+      "pass": true,
+      "flashProfitBnb": "0.004510848",
+      "recycleNetProfitBnb": "0.000004457172"
+    },
+    "test6_creditBankAndPqLock": {
       "pass": true
     },
-    "test6_zeroLiqCentralBank": {
-      "pass": true
-    },
-    "test7_closedLoopCoupling": {
+    "test7_twoStageEmaAndCoupling": {
       "pass": true,
-      "surgeAggressionBps": 22797
+      "rallyPct": 63.62,
+      "surgeAggressionBps": 21716
     },
     "test8_zeroNetCostKeeper": {
       "pass": true,
       "seedBnb": "0.002",
-      "endBnb": "0.0076199938",
-      "netProfitBnb": "0.0056199938"
+      "endBnb": "0.0069508956",
+      "netProfitBnb": "0.0049508956"
     },
     "test9_fuzzInvariants": {
       "pass": true
     },
-    "test10_securityInvariants": {
+    "test10_mathAndBounds": {
+      "pass": true,
+      "maxMevSlipBpsOver240Epochs": 193
+    },
+    "test11_taxLtvAndBurnToDead": {
+      "pass": true
+    },
+    "test12_flashBurnAdversarial": {
       "pass": true
     }
   },
   "gasBenchmarks": {
     "yulInferWarmGas": 20326,
-    "yulInferPackedWarmGas": 19096,
+    "yulInferPackedWarmGas": 19140,
     "yulInferColdGas": 54825,
-    "yulEvolveWarmInTxGas": 53964,
-    "yulEvolveColdGas": 90463,
-    "yulEvolveFirstTxGas": 151074,
-    "yulCooldownInferGas": 60899,
-    "dualPqDeepUpgradeGas": 4976539,
+    "yulEvolveWarmInTxGas": 83907,
+    "yulEvolveColdGas": 120406,
+    "yulEvolveFirstTxGas": 181017,
+    "yulCooldownInferGas": 61227,
+    "dualPqDeepUpgradeGas": 4950911,
     "receivePureExecGas": 27404,
-    "innerPulseGas": 782708,
-    "outerPancakePulseGas": 591934,
-    "pulsePqGas": 4168139,
-    "cgdaFillAuctionGas": 367879,
-    "borrowBnbGas": 392921,
-    "repayBnbGas": 65984,
-    "defaultAndBurnGas": 300112
+    "innerPulseGas": 903007,
+    "outerPancakeV2PulseGas": 701994,
+    "outerPancakeV3PulseGas": 880531,
+    "pulsePqGas": 4217364,
+    "cgdaFillAuctionGas": 408088,
+    "flashFillBurnAuctionGas": 509118,
+    "recycleStaleAuctionGas": 140502,
+    "borrowBnbGas": 468361,
+    "repayBnbGas": 67615,
+    "repayBnbPqZeroDebtGas": 3722834,
+    "repayBnbPqDebtGas": 3715060,
+    "defaultAndBurnGas": 307828,
+    "pokeOracleStage1Gas": 80809,
+    "pokeOracleStage2CatchupGas": 100177
   },
   "securityInvariantChecks": {
     "pendingOutflowAccountingExact": true,
-    "bullRallyOraclePokeAndStaleAuctionRecycle": true,
-    "singlePostSwapTdEvolutionWithRealReward": true,
+    "twoStageGeometricEmaBlocks100PctSandwichAndTracksRally": true,
+    "incentivizedPokeOracleAnd400BlockStaleRecycle": true,
+    "zeroCapitalFlashBurnArbitrageVerified": true,
+    "flashBurnTheftUnderburnAndCrossContractCreditTheftBlocked": true,
+    "pancakeV2AndV3DualRoutingAndSqrtPriceX96OverflowFree": true,
+    "standaloneCreditBankZeroOwnerAnd5PctReserveRatio": true,
+    "userPqVaultLockZeroDebtAndDebtBearingVerified": true,
+    "brainRegimeTelemetryAnd8SlotReplayRingVerified": true,
+    "yulWarmInferenceUnder20500Gas": true,
     "boundedActorDriftOver240EpochsMaxMevSlipBps": 193,
     "stagedAndFutureStatusDustV2PoolRejected": true,
-    "cooldownFastPathInputSmoothingAndClamping": true,
-    "zeroSymmetricSignedDivision": true,
-    "fiveRuleDistinctBurnProgressBenchmark": true,
-    "domainSeparatedSinglePqExecution": true,
+    "domainSeparatedSingleAndDualPqExecution": true,
     "pade44MonotonicAcrossLn2Boundaries": true,
     "returnBombAndNonCanonicalBoolSafe": true,
-    "highBurnTaxDynamicLtvMonotonic": true,
-    "criticStateResetOnDeepUpgrade": true,
-    "maxUint256OverflowSafe": true,
+    "highBurnTaxDynamicLtvCrossContractRatchetMonotonic": true,
     "burnToDeadNoSupplyDropNoDoubleDebit": true,
-    "sameBlockSandwichPumpBlocked": true,
-    "portalSellTaxPreloadedOnBind": true,
     "mismatchedPortalPoolRejectedOnQuote": true
   },
   "fuzzSummary": {
     "rounds": 60,
     "violations": 0,
     "actions": {
-      "tax": 6,
-      "pulse": 6,
-      "auctionFill": 2,
-      "borrow": 7,
-      "repay": 4,
-      "defaultBurn": 2,
-      "dumpPump": 23
+      "tax": 7,
+      "pulse": 8,
+      "auctionFill": 1,
+      "flashBurn": 2,
+      "borrow": 8,
+      "pqLock": 9,
+      "repay": 1,
+      "defaultBurn": 5,
+      "dumpPump": 10
     },
-    "floorStartWei": "1880869054",
-    "floorEndWei": "2301012109",
-    "floorGrowthPct": 22.34,
-    "finalBrainEpoch": 37,
-    "finalDeadBurnedTokens": "122529994.083017964733595274"
+    "floorStartWei": "3225797970",
+    "floorEndWei": "3777132981",
+    "floorGrowthPct": 17.09,
+    "finalBrainEpoch": 44,
+    "finalDeadBurnedTokens": "159169184.883909627044903674"
   }
 }

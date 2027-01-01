@@ -1,6 +1,6 @@
 # Security Policy
 
-**Protocol:** SynapseQ V3 (`Version 2.0: Modular Architecture`, Pre-deployment V3 build)  
+**Protocol:** SynapseQ V3 (`Version 2.0: Modular V3 Architecture`, Live on BSC Mainnet `chainId = 56`)  
 **Scope:** `NeuroQuantumFlapVaultV3`, `SynapseFloorCreditBank`, `YulActorCriticBrain`, `DualPQHookeVerifier`, `SynapseUISchema`, `SynapseMathLib`, and `BscPqcAndCas20Lib` on BNB Smart Chain (`chainId = 56`).
 
 All five deployable contracts are immutable, non-pausable, and have no ECDSA `owner` (`0x0000000000000000000000000000000000000000`).

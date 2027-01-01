@@ -2,14 +2,14 @@
 
 **Authors:** SynapseQ Research  
 **Repository:** `https://github.com/synapseq-research/synapseq`  
-**Version:** 2.0 (Modular Architecture, Pre-deployment V3 build) | **Target Network:** BNB Smart Chain (`chainId = 56`)  
+**Version:** 2.0 (Modular V3 Architecture, Live on BSC Mainnet) | **Target Network:** BNB Smart Chain (`chainId = 56`)  
 **Compiler:** Solidity `0.8.30` (`v0.8.30+commit.73712a01`, `viaIR: false`, optimizer `runs: 200`, `evmVersion: cancun`)
 
 ---
 
 ## Abstract
 
-Automated tax vaults deployed alongside bonding-curve token launchpads face four recurring structural defects. Public AMM buybacks leak capital to sandwich searchers, static split heuristics and slow single-stage price oracles lag sudden regime shifts, ECDSA keys expose both protocol governance and individual holder custody to centralization and long-horizon quantum risk, and monolithic vaults without endogenous liquidity backing or self-funded maintenance hit bytecode ceilings and stall when trading slows or gas rises. We specify **SynapseQ V3 (`NeuroQuantumFlapVaultV3`)**, a pre-deployment, zero-owner, non-pausable five-contract treasury protocol designed for BNB Smart Chain (`chainId = 56`) Flap Tax V6 tokens.
+Automated tax vaults deployed alongside bonding-curve token launchpads face four recurring structural defects. Public AMM buybacks leak capital to sandwich searchers, static split heuristics and slow single-stage price oracles lag sudden regime shifts, ECDSA keys expose both protocol governance and individual holder custody to centralization and long-horizon quantum risk, and monolithic vaults without endogenous liquidity backing or self-funded maintenance hit bytecode ceilings and stall when trading slows or gas rises. We specify **SynapseQ V3 (`NeuroQuantumFlapVaultV3`)**, a zero-owner, non-pausable five-contract treasury protocol deployed and dual-verified on BNB Smart Chain (`chainId = 56`) for Flap Tax V6 tokens.
 
 SynapseQ V3 separates execution and custody across five immutable contracts: `NeuroQuantumFlapVaultV3` (Chambers 1, 2, and 4 plus tax routing), companion `SynapseFloorCreditBank` (Chamber 3 segregated native BNB floor reserve, zero-liquidation loans, and user-level `ML-DSA-65` Post-Quantum Vault Locks), `YulActorCriticBrain` (a 15-slot packed `int16` Actor-Critic controller with 5-regime classification and an 8-epoch packed experience replay ring), `DualPQHookeVerifier` (NIST FIPS-204 `ML-DSA-65` and FIPS-205 `SLH-DSA-SHA2-128s` verification with automatic BSC BEP-736 precompile cutover and stateless external user checks), and `SynapseUISchema` (stateless UI schema, venue pricing lens, oracle math, and keeper telemetry companion). Chamber 1 runs continuous gradual Dutch burn auctions with wei-monotone Padé `[4/4]` decay, zero-capital flash fills (`flashFillBurnAuction`), and incentivized `400`-block stale recycling (`recycleStaleAuction`). Chamber 2 routes recursive buy-and-burn cycles across the Flap bonding curve, PancakeSwap V2, and PancakeSwap V3 (factory-verified pool quotes, `sqrtPriceX96` fixed-point pricing, `exactInputSingle`, and post-swap WBNB cleanup) under a two-stage cross-block geometric EMA oracle with bounded `pokeOracle()` gas reimbursement. Chamber 3 extends post-quantum security from governance to any token holder through `repayBNBPQ`, including zero-debt perpetual `ML-DSA-65` custody with no minimum threshold while keeping expired debt positions permissionlessly settleable.
 
@@ -749,7 +749,7 @@ $$p_{\text{cap}} = \mathrm{clamp}\left(2 \cdot \texttt{block.basefee} + 0.05\tex
 
 ## 8. BSC Mainnet Fork Benchmarks, Property-Based Arithmetic Testing, and Deployment Analysis
 
-This document corresponds to the **Pre-deployment V3 build** of SynapseQ V3. All metrics below come directly from three synchronized V3 artifacts: live BSC Mainnet fork execution (`artifacts/bsc-fork-benchmark-report.json`, Fork Block `#142,603,219`, `12/12` suites PASS), property-based 256-bit arithmetic testing (`docs/formal-verification-metrics.json`, `434,610` individual assertions across `9` suites, `9/9` PASS), and deterministic Solidity `0.8.30` build records (`artifacts/reproducibility-manifest.json`, `allWithinEip170: true`, `allBytecodesReproduced: true`).
+This document corresponds to the live **SynapseQ V3** deployment on BNB Smart Chain Mainnet (`chainId = 56`). All metrics below come directly from live mainnet deployment records and three synchronized V3 repository artifacts: live BSC Mainnet fork execution (`artifacts/bsc-fork-benchmark-report.json`, Fork Block `#142,603,219`, `12/12` suites PASS), property-based 256-bit arithmetic testing (`docs/formal-verification-metrics.json`, `434,610` individual assertions across `9` suites, `9/9` PASS), and deterministic Solidity `0.8.30` build records (`artifacts/reproducibility-manifest.json`, `allWithinEip170: true`, `allBytecodesReproduced: true`).
 
 ### 8.1 EIP-170 Bytecode Profile and BSC Mainnet Fork Gas Benchmarks
 
@@ -831,11 +831,11 @@ To test the exact Solidity `0.8.30` and Yul fixed-point arithmetic over larger s
 | **Suite 8: Flash Dutch Auction & 400-Block Recycle** (Prop. 6.1, Sec. 6.3) | `12,144` checks: `2,000` rounds across `tau_buy, tau_burn ∈ {0, 300, 500}` bps and `0.2%` to `5.0%` slippage | **`1,472` profitable zero-capital fills** (`184.823699 BNB` paid, `2,069,377` tokens burned, `+0.956239 BNB` searcher profit) + **`528` `400`-block stale recycles**; `500` early unprofitable fills, `500` under-burn theft attempts, `500` cross-contract `creditBank.defaultAndBurn` double-count attempts, and `500` vault balance drain attempts blocked; **`0` leakage, theft, or balance violations** | PASS |
 | **Suite 9: V3 `sqrtPriceX96` & PQ Vault Lock Solvency** (Prop. 3.2, Prop. 5.1) | `77,151` checks: `5,000` V3 prices (`1e-12` to `1e6` BNB/token) + `416` out-of-range `sqrtPriceX96` probes + `1,000` mixed PQ lock scenarios (`13,149` positions + `2,000` dust-debt probes) | V3 pricing: **`416/416`** out-of-range `sqrtPriceX96` rejected (`0` leaks), `0` overflows, max relative error `9.22 × 10^-7 < 10^-6`, monotonic `2^128` seam verified. PQ locks: **`2,000/2,000`** `< 0.001 BNB` dust-debt loans rejected; **`6,478`** Mode A zero-debt PQ locks (incl. `1,000` micro-dust locks) + `4,735` Mode C debt PQ locks (`2,340` at exact `9500 bps`) + `1,936` Mode B loans; `6,478` zero-debt default probes and `11,213` ECDSA bypass attempts blocked; `6,671` debt defaults settled and `6,478/6,478` Mode A locks recovered via `repayBNBPQ`; **`0` bad debt / `0` violations**, min cash ratio **`10.009%`**, min zero-debt holder floor gain **`+3.72%`** | PASS |
 
-### 8.4 Deployment Cost, Keeper Footprint, and Pre-Deployment Contract Registry
+### 8.4 Mainnet Deployment Cost, Keeper Footprint, and Live V3 Contract Registry
 
-Full 5-contract deployment dry-run (`DualPQHookeVerifier`, `YulActorCriticBrain`, `SynapseFloorCreditBank`, `NeuroQuantumFlapVaultV3`, and constructor-deployed `SynapseUISchema` plus one-time bindings) consumes **`15,889,790 gas`** total (`0.00079 BNB` at `0.05 gwei`, or `0.00191 BNB` at `0.12 gwei`). Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`), the off-chain permissionless keeper process uses `~12.1 MB` V8 Heap, `~79-81 MB` Linux `VmRSS` (`VmHWM 89.21 MB`), and `0.63%` CPU.
+Actual 5-contract BSC Mainnet deployment (`DualPQHookeVerifier`, `YulActorCriticBrain`, `SynapseFloorCreditBank`, `NeuroQuantumFlapVaultV3`, constructor-deployed `SynapseUISchema`, and irreversible `brain.bindVault`) consumed **`15,744,105 gas`** total (**`0.001889 BNB`** at `0.12 gwei`). Under steady-state `2.5 s` RPC polling with no headless browser (`Node v23.11.1`), the off-chain permissionless keeper process uses `~12.1 MB` V8 Heap, `~79-81 MB` Linux `VmRSS` (`VmHWM 89.21 MB`), and `0.63%` CPU.
 
-Table 6 lists every canonical BSC Mainnet dependency and pre-deployment V3 contract using full 42-character EIP-55 checksummed addresses. No deprecated V2 vault addresses are included.
+Table 6 lists every canonical BSC Mainnet dependency and live dual-verified SynapseQ V3 contract using full 42-character EIP-55 checksummed addresses. No deprecated V2 vault addresses are included.
 
 **Table 6: BSC Mainnet Infrastructure and SynapseQ V3 Contract Registry (Full 42-Char EIP-55 Addresses)**
 
@@ -855,13 +855,13 @@ Table 6 lists every canonical BSC Mainnet dependency and pre-deployment V3 contr
 | BEP-736 Native `SLH-DSA-128s` | BSC Hooke (56), Protocol | `0x0000000000000000000000000000000000000072` | Native BSC Hooke Precompile |
 | Burn Address (`DEAD`) | BSC Mainnet (56), Protocol | `0x000000000000000000000000000000000000dEaD` | Irreversible Burn Sink |
 | Zero Address | BSC Mainnet (56), Protocol | `0x0000000000000000000000000000000000000000` | Null Owner / Burn Sink |
-| `DualPQHookeVerifier` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0xd3d1a924b6778d6b85ed1c4f84d2cd96829b12cfda01e4ff3598a63cffd27bce` |
-| `YulActorCriticBrain` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x6e09846e36f6896a3d3d649d1be296a35c85542f01b957bba2ebf624017dd493` |
-| `SynapseFloorCreditBank` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x79ff9a0ed7b00de50eee87053d2fe8ad9fb7e3405ebc5eb6146b1bd03930aa46` |
-| `NeuroQuantumFlapVaultV3` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | Runtime SHA-256: `0x498d2d045eb6d071b78549e7102088a09d09d9c1dbd5949cd6c4a6ef44cb0218` |
-| `SynapseUISchema` | Pre-deployment V3 build *(a)* | Published upon mainnet broadcast *(a)* | `EXTCODEHASH` (0 immutables): `0x3d474b7efd6644d52c1d195744060ebc6866c6a2478d75e4bc9be20fc80344cc` |
+| `DualPQHookeVerifier` | BSC Mainnet (56), Live & Dual-Verified *(a)* | `0x36Ea987952A67Ff246132fAb7CB69Ca54dA57833` | `EXTCODEHASH`: `0x2ad1d7055736a2cbba60087556365c2471dd0ade05866048c25d66f2a46c11dd` |
+| `YulActorCriticBrain` | BSC Mainnet (56), Live & Dual-Verified *(a)* | `0x2192C01759dD7fD95a8BA286aBe7Ca5FE6e7158c` | `EXTCODEHASH`: `0x62ca6b594e31a4058602d60735684f6b074c2f56d2637145a26edca5fa0f2d44` |
+| `SynapseFloorCreditBank` | BSC Mainnet (56), Live & Dual-Verified *(a)* | `0xeeF11586DbbCD2414b914C780ED33dE99A542F10` | `EXTCODEHASH`: `0xfb60ff3d8544fcc28b92661d2bba50312e9f35282f991487a1e646d2ea2d8ad7` |
+| `NeuroQuantumFlapVaultV3` | BSC Mainnet (56), Live & Dual-Verified *(a)* | `0xD80ea3229eE2FAB7F640713C88f52269f4A63b4C` | `EXTCODEHASH`: `0x6c5d41062501648ea2e79bdc226c204d71ef625bf8082823fd3b406731d55d1f` |
+| `SynapseUISchema` | BSC Mainnet (56), Live & Dual-Verified *(a)* | `0x87cE017f6537a41C929eEebE43B3158106d7C767` | `EXTCODEHASH`: `0x3d474b7efd6644d52c1d195744060ebc6866c6a2478d75e4bc9be20fc80344cc` |
 
-*(a) Pre-deployment V3 build: deterministic compilation, Standard-JSON digests, `434,610` property-based assertions, and BSC Mainnet fork tests (`12/12`) are complete; live BSC Mainnet addresses and immutable-patched on-chain `EXTCODEHASH` values are recorded upon broadcast.*
+*(a) Deployed on BSC Mainnet (`chainId = 56`) on 2027-01-01 (`DualPQHookeVerifier` tx `0xdccb365cf1ab711b08ce1e86b78c137154f2e8e1c8866c7681bd63bcd012839a`, `YulActorCriticBrain` tx `0x7f8725c86c30c20a51f8ef439f33fcca88b66a83200833a5e7a5f34fc474d440`, `SynapseFloorCreditBank` tx `0x4979ac58ad362cf0600fdfa2a84791a74f7cb61c4be82238898fa077bc3a09cc`, `NeuroQuantumFlapVaultV3` tx `0xd2bf3f8a3883c0df46856f402f62385220af873dac7f9c00d1903825e93fd155`, irreversible `brain.bindVault` tx `0x548b913fea28da65ed90e4c841c05b1c15961b8eda90ce5ae547bf5cea0a46f9`). All five contracts passed both BscScan V2 source verification and Sourcify v2 `exact_match`. One-time token bindings (`creditBank.bindVaultAndToken()` and `vault.bindToken()`) remain open pending Flap Tax V6 token creation.*
 
 ---
 

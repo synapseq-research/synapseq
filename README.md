@@ -1,6 +1,6 @@
 # SynapseQ V3 (`NeuroQuantumFlapVaultV3`)
 
-**Version 2.0 (Modular Architecture, Pre-deployment V3 build)**
+**Version 2.0 (Modular V3 Architecture, Live on BSC Mainnet)**
 
 Ownerless, non-pausable treasury and monetary control protocol for BNB Smart Chain (`chainId = 56`) Flap Tax V6 (`VaultBaseV3`) tokens.
 
@@ -60,14 +60,26 @@ Production artifacts compile with locked settings for deterministic BscScan V2 a
 | `SynapseMathLib` | `contracts/lib/SynapseMathLib.sol` | Internal library | n/a | Padé `[4/4]` `expNegWad`, basefee gas cap, Q12 helpers, overflow-free V3 `priceFromSqrtPriceX96` |
 | `BscPqcAndCas20Lib` | `contracts/lib/BscPqcAndCas20Lib.sol` | Internal library | n/a | Fixed-buffer Yul ERC-20 & BEP-702 `CAS20` calls |
 
-## Verification Summary (Pre-Deployment V3 Build)
+## Verification Summary (Live BSC Mainnet V3 Deployment)
 
 - **BSC Mainnet Fork Integration (`artifacts/bsc-fork-benchmark-report.json`, Block `#142,603,219`):** `12/12` suites PASS, `18/18` security invariant checks PASS, 60-round 9-engine fuzzing (`0` violations, floor `+17.09%`, `brainEpoch = 44`), zero-capital flash burn `+0.004510848 BNB` profit, 10-pulse permissionless keeper `+0.0049508956 BNB` net profit.
 - **Property-Based 256-Bit Arithmetic Testing (`docs/formal-verification-metrics.json`):** `9/9` suites PASS across `434,610` exact 256-bit `BigInt` assertions (`0` violations across Padé `[4/4]`, `sdiv` bias, credit-bank conservation, friction-adjusted arbitrage, dynamic gas caps, flash-loan shields, 6-to-32-block two-stage EMA, 2,000-round flash CGDA, `416/416` out-of-bounds V3 `sqrtPriceX96` rejections, `2,000/2,000` dust-debt rejections, and `6,478` zero-debt PQ Vault Locks).
 
+## Live BSC Mainnet V3 Deployment (`chainId = 56`)
+
+All five V3 protocol contracts are deployed on BNB Smart Chain Mainnet (`2027-01-01`, total deployment cost `0.001889 BNB` at `0.12 gwei`) and dual-verified on both **BscScan V2** and **Sourcify v2 (`exact_match`)** from this repository's deterministic `solc 0.8.30` (`viaIR: false, runs: 200, evmVersion: cancun`) build. `YulActorCriticBrain.bindVault()` has been permanently sealed (`0x548b913fea28da65ed90e4c841c05b1c15961b8eda90ce5ae547bf5cea0a46f9`); one-time token bindings (`SynapseFloorCreditBank.bindVaultAndToken()` and `NeuroQuantumFlapVaultV3.bindToken()`) remain open pending Flap Tax V6 token launch.
+
+| Contract | BSC Mainnet Address (Full 42-Char EIP-55) | Verification | Live On-Chain `EXTCODEHASH` |
+| :--- | :--- | :--- | :--- |
+| `NeuroQuantumFlapVaultV3` | `0xD80ea3229eE2FAB7F640713C88f52269f4A63b4C` | [BscScan](https://bscscan.com/address/0xD80ea3229eE2FAB7F640713C88f52269f4A63b4C#code) · [Sourcify](https://repo.sourcify.dev/contracts/full_match/56/0xD80ea3229eE2FAB7F640713C88f52269f4A63b4C/) | `0x6c5d41062501648ea2e79bdc226c204d71ef625bf8082823fd3b406731d55d1f` |
+| `SynapseFloorCreditBank` | `0xeeF11586DbbCD2414b914C780ED33dE99A542F10` | [BscScan](https://bscscan.com/address/0xeeF11586DbbCD2414b914C780ED33dE99A542F10#code) · [Sourcify](https://repo.sourcify.dev/contracts/full_match/56/0xeeF11586DbbCD2414b914C780ED33dE99A542F10/) | `0xfb60ff3d8544fcc28b92661d2bba50312e9f35282f991487a1e646d2ea2d8ad7` |
+| `YulActorCriticBrain` | `0x2192C01759dD7fD95a8BA286aBe7Ca5FE6e7158c` | [BscScan](https://bscscan.com/address/0x2192C01759dD7fD95a8BA286aBe7Ca5FE6e7158c#code) · [Sourcify](https://repo.sourcify.dev/contracts/full_match/56/0x2192C01759dD7fD95a8BA286aBe7Ca5FE6e7158c/) | `0x62ca6b594e31a4058602d60735684f6b074c2f56d2637145a26edca5fa0f2d44` |
+| `DualPQHookeVerifier` | `0x36Ea987952A67Ff246132fAb7CB69Ca54dA57833` | [BscScan](https://bscscan.com/address/0x36Ea987952A67Ff246132fAb7CB69Ca54dA57833#code) · [Sourcify](https://repo.sourcify.dev/contracts/full_match/56/0x36Ea987952A67Ff246132fAb7CB69Ca54dA57833/) | `0x2ad1d7055736a2cbba60087556365c2471dd0ade05866048c25d66f2a46c11dd` |
+| `SynapseUISchema` | `0x87cE017f6537a41C929eEebE43B3158106d7C767` | [BscScan](https://bscscan.com/address/0x87cE017f6537a41C929eEebE43B3158106d7C767#code) · [Sourcify](https://repo.sourcify.dev/contracts/full_match/56/0x87cE017f6537a41C929eEebE43B3158106d7C767/) | `0x3d474b7efd6644d52c1d195744060ebc6866c6a2478d75e4bc9be20fc80344cc` |
+
 ## BSC Mainnet Dependencies (`chainId = 56`)
 
-This repository is a **Pre-deployment V3 build** containing source code and deployment tooling only; no live V3 deployment addresses or deprecated V2 vault addresses are hardcoded. The V3 contracts reference the following canonical BSC Mainnet addresses (full 42-character EIP-55):
+The live V3 contracts reference the following canonical BSC Mainnet infrastructure addresses (full 42-character EIP-55):
 
 | Dependency | Full 42-Char EIP-55 Address |
 | :--- | :--- |

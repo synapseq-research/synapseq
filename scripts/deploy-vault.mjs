@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * One-Click Immutable Deployer for SynapseQ V3 (`bsc-neuroquantum-vault-2027`) on BSC Mainnet (56):
- *   1) DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)
+ *   1) DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash) [or reuse via --reuse-pq-verifier]
  *   2) YulActorCriticBrain(pqVerifier, bootstrapper, initW1[8], initB1, initW2[5], initB2)
  *   3) SynapseFloorCreditBank(pqVerifier, portal, bootstrapper)
- *   4) NeuroQuantumFlapVaultV3(VaultConfig) -> atomically deploys child SynapseUISchema at nonce 1
+ *   4) NeuroQuantumFlapVaultV3(VaultConfig { ..., researchTreasury }) -> atomically deploys child SynapseUISchema at nonce 1
  *   5) One-time irreversible `brain.bindVault(vault)`
  *   6) Optional (when `--token` is passed): `creditBank.bindVaultAndToken(vault, token)` + `vault.bindToken(token)`
  *
@@ -106,6 +106,61 @@ async function probeDeployGasReadOnly(rpcPool, deployerAddr, deployData, fallbac
   }
 }
 
+export async function verifyReusedPqVerifierOnChain({
+  rpcPool,
+  pqVerifierAddr,
+  pqAbi,
+  expectedMlVerifier,
+  expectedSlhVerifier,
+  expectedMlPubKeyHash,
+  expectedSlhPubKeyHash,
+}) {
+  const addr = ethers.getAddress(pqVerifierAddr);
+  const { result: code } = await rpcPool.call('eth_getCode', [addr, 'latest']);
+  if (!code || code.length <= 2) {
+    throw new Error(`--reuse-pq-verifier ${addr} has no on-chain bytecode`);
+  }
+  const pqIface = new ethers.Interface(pqAbi);
+  const [mlVerRes, slhVerRes, mlHashRes, slhHashRes] = await Promise.all([
+    rpcPool.call('eth_call', [{ to: addr, data: pqIface.encodeFunctionData('mlVerifier', []) }, 'latest']),
+    rpcPool.call('eth_call', [{ to: addr, data: pqIface.encodeFunctionData('slhVerifier', []) }, 'latest']),
+    rpcPool.call('eth_call', [{ to: addr, data: pqIface.encodeFunctionData('mlPubKeyHash', []) }, 'latest']),
+    rpcPool.call('eth_call', [{ to: addr, data: pqIface.encodeFunctionData('slhPubKeyHash', []) }, 'latest']),
+  ]);
+  const onChainMlVerifier = ethers.getAddress(String(pqIface.decodeFunctionResult('mlVerifier', mlVerRes.result)[0]));
+  const onChainSlhVerifier = ethers.getAddress(String(pqIface.decodeFunctionResult('slhVerifier', slhVerRes.result)[0]));
+  const onChainMlPubKeyHash = String(pqIface.decodeFunctionResult('mlPubKeyHash', mlHashRes.result)[0]).toLowerCase();
+  const onChainSlhPubKeyHash = String(pqIface.decodeFunctionResult('slhPubKeyHash', slhHashRes.result)[0]).toLowerCase();
+
+  if (onChainMlVerifier.toLowerCase() !== ethers.getAddress(expectedMlVerifier).toLowerCase()) {
+    throw new Error(
+      `--reuse-pq-verifier fail-fast: on-chain mlVerifier()=${onChainMlVerifier} != expected ${expectedMlVerifier}`,
+    );
+  }
+  if (onChainSlhVerifier.toLowerCase() !== ethers.getAddress(expectedSlhVerifier).toLowerCase()) {
+    throw new Error(
+      `--reuse-pq-verifier fail-fast: on-chain slhVerifier()=${onChainSlhVerifier} != expected ${expectedSlhVerifier}`,
+    );
+  }
+  if (onChainMlPubKeyHash !== String(expectedMlPubKeyHash).toLowerCase()) {
+    throw new Error(
+      `--reuse-pq-verifier fail-fast: on-chain mlPubKeyHash()=${onChainMlPubKeyHash} != --pq-file ${expectedMlPubKeyHash}`,
+    );
+  }
+  if (onChainSlhPubKeyHash !== String(expectedSlhPubKeyHash).toLowerCase()) {
+    throw new Error(
+      `--reuse-pq-verifier fail-fast: on-chain slhPubKeyHash()=${onChainSlhPubKeyHash} != --pq-file ${expectedSlhPubKeyHash}`,
+    );
+  }
+  return {
+    verified: true,
+    mlVerifier: onChainMlVerifier,
+    slhVerifier: onChainSlhVerifier,
+    mlPubKeyHash: onChainMlPubKeyHash,
+    slhPubKeyHash: onChainSlhPubKeyHash,
+  };
+}
+
 export async function runDryRunSimulation({
   rpcPool,
   pqArt,
@@ -118,6 +173,7 @@ export async function runDryRunSimulation({
   creditBankCtorArgs,
   vaultConfigObj,
   deployerAddr,
+  reusePqVerifierAddr = null,
   offline = false,
 }) {
   const pqIface = new ethers.Interface(pqArt.abi);
@@ -132,7 +188,7 @@ export async function runDryRunSimulation({
 
   // For read-only live gas estimation of SynapseFloorCreditBank (constructor asserts pqVerifier_.code.length > 0),
   // substitute a live code-bearing BSC verifier address ONLY for the read-only gas probe.
-  const creditBankProbeArgs = [pqCtorArgs[0], creditBankCtorArgs[1], creditBankCtorArgs[2]];
+  const creditBankProbeArgs = [reusePqVerifierAddr || pqCtorArgs[0], creditBankCtorArgs[1], creditBankCtorArgs[2]];
   const creditBankProbeDeployData = creditBankArt.bytecode + creditBankIface.encodeDeploy(creditBankProbeArgs).slice(2);
 
   const sizes = {
@@ -182,7 +238,9 @@ export async function runDryRunSimulation({
     SynapseUISchema: sizes.SynapseUISchema.creationBytes,
   };
 
-  const fallbackPqGas = calibratedDeployGasFallback(sizes.DualPQHookeVerifier.runtimeBytes, deployDataBytes.DualPQHookeVerifier, 120_000);
+  const fallbackPqGas = reusePqVerifierAddr
+    ? 0n
+    : calibratedDeployGasFallback(sizes.DualPQHookeVerifier.runtimeBytes, deployDataBytes.DualPQHookeVerifier, 120_000);
   const fallbackBrainGas = calibratedDeployGasFallback(sizes.YulActorCriticBrain.runtimeBytes, deployDataBytes.YulActorCriticBrain, 620_000);
   const fallbackCreditGas = calibratedDeployGasFallback(sizes.SynapseFloorCreditBank.runtimeBytes, deployDataBytes.SynapseFloorCreditBank, 120_000);
   const fallbackVaultGas = calibratedDeployGasFallback(
@@ -223,7 +281,7 @@ export async function runDryRunSimulation({
 
   if (!offline && rpcPool) {
     try {
-      const [blk, gasInfo, mlCode, slhCode, portalCode, v2RouterCode, v3RouterCode, v3FactoryCode] = await Promise.all([
+      const [blk, gasInfo, mlCode, slhCode, portalCode, v2RouterCode, v3RouterCode, v3FactoryCode, reusePqCode] = await Promise.all([
         rpcPool.getLatestBlockMonotonic(),
         getDynamicBscGasPrice(rpcPool),
         rpcPool.call('eth_getCode', [pqCtorArgs[0], 'latest']),
@@ -232,6 +290,7 @@ export async function runDryRunSimulation({
         rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV2Router, 'latest']),
         rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV3Router, 'latest']),
         rpcPool.call('eth_getCode', [vaultConfigObj.pancakeV3Factory, 'latest']),
+        reusePqVerifierAddr ? rpcPool.call('eth_getCode', [reusePqVerifierAddr, 'latest']) : Promise.resolve(null),
       ]);
 
       const onChainDeps = {
@@ -241,10 +300,20 @@ export async function runDryRunSimulation({
         pancakeV2RouterHasCode: typeof v2RouterCode.result === 'string' && v2RouterCode.result.length > 2,
         pancakeV3RouterHasCode: typeof v3RouterCode.result === 'string' && v3RouterCode.result.length > 2,
         pancakeV3FactoryHasCode: typeof v3FactoryCode.result === 'string' && v3FactoryCode.result.length > 2,
+        ...(reusePqVerifierAddr
+          ? { reusedPqVerifierHasCode: typeof reusePqCode?.result === 'string' && reusePqCode.result.length > 2 }
+          : {}),
       };
 
       const [pqProbe, brainProbe, creditProbe, vaultProbe] = await Promise.all([
-        probeDeployGasReadOnly(rpcPool, deployerAddr, pqDeployData, fallbackPqGas, 6_000_000),
+        reusePqVerifierAddr
+          ? Promise.resolve({
+              gas: 0n,
+              measuredLive: true,
+              ethCallOk: typeof reusePqCode?.result === 'string' && reusePqCode.result.length > 2,
+              reused: true,
+            })
+          : probeDeployGasReadOnly(rpcPool, deployerAddr, pqDeployData, fallbackPqGas, 6_000_000),
         probeDeployGasReadOnly(rpcPool, deployerAddr, brainDeployData, fallbackBrainGas, 10_000_000),
         probeDeployGasReadOnly(rpcPool, deployerAddr, creditBankProbeDeployData, fallbackCreditGas, 8_000_000),
         probeDeployGasReadOnly(rpcPool, deployerAddr, vaultDeployData, fallbackVaultGas, 12_000_000),
@@ -263,7 +332,11 @@ export async function runDryRunSimulation({
         gasPriceGwei: Number(gasInfo.gasPriceWei) / 1e9,
         onChainDeps,
         liveProbes: {
-          DualPQHookeVerifier: { measuredLive: pqProbe.measuredLive, ethCallOk: pqProbe.ethCallOk },
+          DualPQHookeVerifier: {
+            measuredLive: pqProbe.measuredLive,
+            ethCallOk: pqProbe.ethCallOk,
+            ...(pqProbe.reused ? { reused: true } : {}),
+          },
           YulActorCriticBrain: { measuredLive: brainProbe.measuredLive, ethCallOk: brainProbe.ethCallOk },
           SynapseFloorCreditBank: { measuredLive: creditProbe.measuredLive, ethCallOk: creditProbe.ethCallOk },
           NeuroQuantumFlapVaultV3_withSynapseUISchema: {
@@ -335,17 +408,37 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   const pancakeV3Factory = ethers.getAddress(String(args['pancake-v3-factory'] || BSC.pancakeV3Factory));
   const wbnb = ethers.getAddress(String(args.wbnb || BSC.wbnb));
   const bindTokenAddr = args.token ? ethers.getAddress(String(args.token)) : null;
+  const reusePqVerifierAddr = args['reuse-pq-verifier'] ? ethers.getAddress(String(args['reuse-pq-verifier'])) : null;
+  if (reusePqVerifierAddr === ethers.ZeroAddress) {
+    throw new Error('--reuse-pq-verifier cannot be the zero address');
+  }
 
   if (!isLive) {
     const simDeployer = ethers.getAddress(String(args.deployer || '0x0000000000000000000000000000000000777701'));
+    const researchTreasury = ethers.getAddress(String(args['research-treasury'] || simDeployer));
+    if (researchTreasury === ethers.ZeroAddress) {
+      throw new Error('--research-treasury cannot be the zero address');
+    }
     const baseNonce = Number(args.nonce ?? 0);
-    const predPqAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce });
-    const predBrainAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 1 });
-    const predCreditBankAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 2 });
-    const predVaultAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + 3 });
+    const predPqAddr = reusePqVerifierAddr || ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce });
+    const nonceShift = reusePqVerifierAddr ? 0 : 1;
+    const predBrainAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + nonceShift });
+    const predCreditBankAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + nonceShift + 1 });
+    const predVaultAddr = ethers.getCreateAddress({ from: simDeployer, nonce: baseNonce + nonceShift + 2 });
     const predUiSchemaAddr = ethers.getCreateAddress({ from: predVaultAddr, nonce: 1 });
 
     const pqCtorArgs = [mlVerifier, slhVerifier, pqIdentity.mlPubKeyHash, pqIdentity.slhPubKeyHash];
+    if (reusePqVerifierAddr && !offline && rpcPool) {
+      await verifyReusedPqVerifierOnChain({
+        rpcPool,
+        pqVerifierAddr: reusePqVerifierAddr,
+        pqAbi: pqArt.abi,
+        expectedMlVerifier: mlVerifier,
+        expectedSlhVerifier: slhVerifier,
+        expectedMlPubKeyHash: pqIdentity.mlPubKeyHash,
+        expectedSlhPubKeyHash: pqIdentity.slhPubKeyHash,
+      });
+    }
     const brainCtorArgs = [
       predPqAddr,
       simDeployer,
@@ -366,6 +459,7 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       pancakeV3Factory,
       wbnb,
       bootstrapper: simDeployer,
+      researchTreasury,
     };
 
     const sim = await runDryRunSimulation({
@@ -380,6 +474,7 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       creditBankCtorArgs,
       vaultConfigObj,
       deployerAddr: simDeployer,
+      reusePqVerifierAddr,
       offline,
     });
 
@@ -391,6 +486,9 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       chainId: BSC.chainId,
       network: BSC.name,
       deployer: simDeployer,
+      researchTreasury,
+      researchFundBps: 2000,
+      reusedPqVerifier: Boolean(reusePqVerifierAddr),
       contracts: {
         DualPQHookeVerifier: predPqAddr,
         YulActorCriticBrain: predBrainAddr,
@@ -432,10 +530,12 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
         SynapseUISchema: [],
       },
       deploymentOrder: [
-        '1. DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)',
+        reusePqVerifierAddr
+          ? `1. Reuse existing DualPQHookeVerifier @ ${reusePqVerifierAddr}`
+          : '1. DualPQHookeVerifier(mlVerifier, slhVerifier, mlPubKeyHash, slhPubKeyHash)',
         '2. YulActorCriticBrain(pqVerifier, bootstrapper, initW1, initB1, initW2, initB2)',
         '3. SynapseFloorCreditBank(pqVerifier, portal, bootstrapper)',
-        '4. NeuroQuantumFlapVaultV3(VaultConfig) -> deploys SynapseUISchema (nonce 1)',
+        '4. NeuroQuantumFlapVaultV3(VaultConfig { ..., researchTreasury }) -> deploys SynapseUISchema (nonce 1)',
         '5. brain.bindVault(vault)',
         '6. [optional --token] creditBank.bindVaultAndToken(vault, token) + vault.bindToken(token)',
       ],
@@ -450,6 +550,10 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   // LIVE BROADCAST PATH (explicit --live --confirm-mainnet required)
   const provider = rpcPool.getProvider();
   const wallet = loadEvmWallet({ keyFile: args['key-file'] || null, envVar: 'BSC_PRIVATE_KEY', provider });
+  const researchTreasury = ethers.getAddress(String(args['research-treasury'] || wallet.address));
+  if (researchTreasury === ethers.ZeroAddress) {
+    throw new Error('--research-treasury cannot be the zero address');
+  }
   const net = await provider.getNetwork();
   if (net.chainId !== BigInt(BSC.chainId) && !args['allow-fork-chainid']) {
     throw new Error(`Expected BSC chainId ${BSC.chainId}, got ${net.chainId}`);
@@ -459,15 +563,35 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   const gasInfo = await getDynamicBscGasPrice(rpcPool);
   const gasPrice = gasInfo.gasPriceWei;
 
-  // 1) Deploy DualPQHookeVerifier
+  // 1) Deploy or Reuse DualPQHookeVerifier
   const pqCtorArgs = [mlVerifier, slhVerifier, pqIdentity.mlPubKeyHash, pqIdentity.slhPubKeyHash];
-  const pqFactory = new ethers.ContractFactory(pqArt.abi, pqArt.bytecode, wallet);
-  const pqReq = await pqFactory.getDeployTransaction(...pqCtorArgs);
-  const { gasLimit: pqGasLimit } = await estimateGasWithBuffer(rpcPool, { from: wallet.address, data: pqReq.data });
-  const pqContract = await pqFactory.deploy(...pqCtorArgs, { gasLimit: pqGasLimit, gasPrice });
-  const pqTx = pqContract.deploymentTransaction();
-  const pqReceipt = await pqTx.wait();
-  const pqAddr = await pqContract.getAddress();
+  let pqContract;
+  let pqAddr;
+  let pqTxHash = null;
+  let pqGasUsed = '0';
+  if (reusePqVerifierAddr) {
+    await verifyReusedPqVerifierOnChain({
+      rpcPool,
+      pqVerifierAddr: reusePqVerifierAddr,
+      pqAbi: pqArt.abi,
+      expectedMlVerifier: mlVerifier,
+      expectedSlhVerifier: slhVerifier,
+      expectedMlPubKeyHash: pqIdentity.mlPubKeyHash,
+      expectedSlhPubKeyHash: pqIdentity.slhPubKeyHash,
+    });
+    pqAddr = reusePqVerifierAddr;
+    pqContract = new ethers.Contract(pqAddr, pqArt.abi, wallet);
+  } else {
+    const pqFactory = new ethers.ContractFactory(pqArt.abi, pqArt.bytecode, wallet);
+    const pqReq = await pqFactory.getDeployTransaction(...pqCtorArgs);
+    const { gasLimit: pqGasLimit } = await estimateGasWithBuffer(rpcPool, { from: wallet.address, data: pqReq.data });
+    pqContract = await pqFactory.deploy(...pqCtorArgs, { gasLimit: pqGasLimit, gasPrice });
+    const pqTx = pqContract.deploymentTransaction();
+    const pqReceipt = await pqTx.wait();
+    pqAddr = await pqContract.getAddress();
+    pqTxHash = pqTx.hash;
+    pqGasUsed = pqReceipt.gasUsed.toString();
+  }
 
   // 2) Deploy YulActorCriticBrain
   const brainCtorArgs = [
@@ -514,6 +638,7 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     pancakeV3Factory,
     wbnb,
     bootstrapper: wallet.address,
+    researchTreasury,
   };
   const vaultFactory = new ethers.ContractFactory(vaultArt.abi, vaultArt.bytecode, wallet);
   const vaultReq = await vaultFactory.getDeployTransaction(vaultConfigObj);
@@ -550,6 +675,8 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     onChainBrainVault,
     onChainBrainBound,
     onChainVaultBootstrapper,
+    onChainVaultResearchTreasury,
+    onChainVaultResearchFundBps,
     onChainVaultCreditBank,
     onChainCreditBankBootstrapper,
     onChainMlHash,
@@ -560,6 +687,8 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     brainContract.vault(),
     brainContract.vaultBound(),
     vaultContract.bootstrapper(),
+    vaultContract.researchTreasury(),
+    vaultContract.RESEARCH_FUND_BPS(),
     vaultContract.creditBank(),
     creditBankContract.bootstrapper(),
     pqContract.mlPubKeyHash(),
@@ -573,6 +702,12 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
   }
   if (onChainVaultBootstrapper.toLowerCase() !== wallet.address.toLowerCase()) {
     throw new Error('Post-deploy invariant check failed: vault.bootstrapper mismatch');
+  }
+  if (onChainVaultResearchTreasury.toLowerCase() !== researchTreasury.toLowerCase()) {
+    throw new Error('Post-deploy invariant check failed: vault.researchTreasury mismatch');
+  }
+  if (BigInt(onChainVaultResearchFundBps) !== 2000n) {
+    throw new Error('Post-deploy invariant check failed: vault.RESEARCH_FUND_BPS != 2000');
   }
   if (onChainVaultCreditBank.toLowerCase() !== creditBankAddr.toLowerCase()) {
     throw new Error('Post-deploy invariant check failed: vault.creditBank mismatch');
@@ -616,6 +751,9 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     chainId: Number(net.chainId),
     network: BSC.name,
     deployer: wallet.address,
+    researchTreasury,
+    researchFundBps: 2000,
+    reusedPqVerifier: Boolean(reusePqVerifierAddr),
     contracts: {
       DualPQHookeVerifier: pqAddr,
       YulActorCriticBrain: brainAddr,
@@ -630,7 +768,7 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
     uiSchema: uiSchemaAddr,
     token: bindTokenAddr,
     txHashes: {
-      DualPQHookeVerifier: pqTx.hash,
+      DualPQHookeVerifier: pqTxHash,
       YulActorCriticBrain: brainTx.hash,
       SynapseFloorCreditBank: creditBankTx.hash,
       NeuroQuantumFlapVaultV3: vaultTx.hash,
@@ -639,7 +777,7 @@ export async function runDeployVault(argv = process.argv.slice(2)) {
       bindToken: bindTokenTxHash,
     },
     gasUsed: {
-      DualPQHookeVerifier: pqReceipt.gasUsed.toString(),
+      DualPQHookeVerifier: pqGasUsed,
       YulActorCriticBrain: brainReceipt.gasUsed.toString(),
       SynapseFloorCreditBank: creditBankReceipt.gasUsed.toString(),
       NeuroQuantumFlapVaultV3: vaultReceipt.gasUsed.toString(),

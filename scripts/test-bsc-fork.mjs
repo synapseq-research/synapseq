@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * End-to-End BSC Mainnet (chainId = 56) Anvil Fork Integration Suite (12 Suites)
+ * End-to-End BSC Mainnet (chainId = 56) Anvil Fork Integration Suite (13 Suites)
  * for SynapseQ V3:
  *   - DualPQHookeVerifier
  *   - YulActorCriticBrain
  *   - SynapseFloorCreditBank
- *   - NeuroQuantumFlapVaultV3
+ *   - NeuroQuantumFlapVaultV3 (20% Immutable Protocol Research Fund / 80% Autonomous Treasury)
  *   - SynapseUISchema
  *
  * Runs locally on an ephemeral Anvil BSC Mainnet fork without broadcasting real transactions.
@@ -289,6 +289,7 @@ async function main() {
     const gasBenchArt = loadArtifact('BrainGasBenchHarness');
     const returnBombArt = loadArtifact('MockNonCanonicalReturnToken');
     const burnToDeadArt = loadArtifact('MockBurnToDeadNoSupplyDropToken');
+    const reentrantTreasuryArt = loadArtifact('MockResearchTreasuryReentrant');
 
     for (const [k, art] of [
       ['DualPQHookeVerifier', verifierArt],
@@ -323,6 +324,7 @@ async function main() {
       v3Factory = BSC_PANCAKE_V3_FACTORY,
       wbnb = BSC_WBNB,
       weights = gen1,
+      researchTreasury = deployer.address,
     }) {
       const br = await brainFactory.deploy(pqAddr, deployer.address, weights.w1, weights.b1, weights.w2, weights.b2);
       await br.waitForDeployment();
@@ -339,6 +341,7 @@ async function main() {
         pancakeV3Factory: v3Factory,
         wbnb,
         bootstrapper: deployer.address,
+        researchTreasury,
       });
       await vlt.waitForDeployment();
       await (await br.bindVault(await vlt.getAddress())).wait();
@@ -348,7 +351,7 @@ async function main() {
     // =========================================================================
     // TEST 1: Real BSC Mainnet ML-DSA-65 + SLH-DSA-128s + External User ML-DSA-65
     // =========================================================================
-    console.log('\n=== [Test 1/12] Real BSC ML-DSA-65 + SLH-DSA-128s + verifyExternalMLDSA ===');
+    console.log('\n=== [Test 1/13] Real BSC ML-DSA-65 + SLH-DSA-128s + verifyExternalMLDSA ===');
     const pqVerifier = await verifierFactory.deploy(BSC_ML_VERIFIER, BSC_SLH_VERIFIER, mlPkHash, slhPkHash);
     await pqVerifier.waitForDeployment();
     const pqAddr = await pqVerifier.getAddress();
@@ -385,7 +388,7 @@ async function main() {
     // =========================================================================
     // TEST 2: Simulated BSC Hooke Hard Fork (0x71 & 0x72) Zero-Admin Switch
     // =========================================================================
-    console.log('\n=== [Test 2/12] Simulated BSC Hooke Hard Fork (0x71 & 0x72) Auto-Switch + Zero Fallback ===');
+    console.log('\n=== [Test 2/13] Simulated BSC Hooke Hard Fork (0x71 & 0x72) Auto-Switch + Zero Fallback ===');
     await provider.send('anvil_setCode', [NATIVE_71, hooke71Art.deployedBytecode]);
     await provider.send('anvil_setCode', [NATIVE_72, hooke72Art.deployedBytecode]);
 
@@ -409,7 +412,7 @@ async function main() {
     // =========================================================================
     // TEST 3: YulActorCriticBrain Pure Yul Gas (<20.5k) + Telemetry + 8-Slot Replay Ring + Dual-PQ Upgrade
     // =========================================================================
-    console.log('\n=== [Test 3/12] YulActorCriticBrain Gas (<20.5k) + Regime Telemetry + 8-Epoch Replay Ring ===');
+    console.log('\n=== [Test 3/13] YulActorCriticBrain Gas (<20.5k) + Regime Telemetry + 8-Epoch Replay Ring ===');
     const gasBench = await benchFactory.deploy();
     await gasBench.waitForDeployment();
     const gasBenchAddr = await gasBench.getAddress();
@@ -567,7 +570,7 @@ async function main() {
     // =========================================================================
     // TEST 4: Live BSC Flap Portal + Inner Curve + PancakeSwap V2 + PancakeSwap V3
     // =========================================================================
-    console.log('\n=== [Test 4/12] Live Flap Portal + Inner Curve + PancakeSwap V2 + PancakeSwap V3 ===');
+    console.log('\n=== [Test 4/13] Live Flap Portal + Inner Curve + PancakeSwap V2 + PancakeSwap V3 ===');
     const LIVE_FLAP_TOKEN = '0xF0aCe9fc82Ee1C6d792af01D064C0EE0DFc27777';
     const liveBundle = await deployVaultBundle({ pqAddr, portalAddr: BSC_FLAP_PORTAL });
     await (await liveBundle.creditBank.bindVaultAndToken(await liveBundle.vault.getAddress(), LIVE_FLAP_TOKEN)).wait();
@@ -796,7 +799,7 @@ async function main() {
     // =========================================================================
     // TEST 5: Standard CGDA + Zero-Capital Flash Burn Auction + Incentivized Stale Recycle (400 blocks)
     // =========================================================================
-    console.log('\n=== [Test 5/12] CGDA Auction + Zero-Capital Flash Burn + Incentivized Stale Recycle ===');
+    console.log('\n=== [Test 5/13] CGDA Auction + Zero-Capital Flash Burn + Incentivized Stale Recycle ===');
     const auc1 = await vault.activeAuction();
     assert.equal(auc1.active, true);
     const reqT0 = await vault.requiredAuctionTokens();
@@ -897,7 +900,7 @@ async function main() {
     // =========================================================================
     // TEST 6: Standalone SynapseFloorCreditBank + User-Level PQ Vault Lock (Zero-Debt + Debt-Bearing)
     // =========================================================================
-    console.log('\n=== [Test 6/12] SynapseFloorCreditBank + User-Level ML-DSA-65 PQ Vault Lock ===');
+    console.log('\n=== [Test 6/13] SynapseFloorCreditBank + User-Level ML-DSA-65 PQ Vault Lock ===');
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('3.0') })).wait();
     await (await vault.syncTax()).wait();
     // External direct donation to CreditBank
@@ -1033,7 +1036,7 @@ async function main() {
     // =========================================================================
     // TEST 7: Four-Chamber Coupling + Two-Stage Cross-Block Geometric EMA + Paid pokeOracle
     // =========================================================================
-    console.log('\n=== [Test 7/12] Two-Stage Geometric EMA (Sandwich Blocked + 6-Block Confirmed Catch-Up) ===');
+    console.log('\n=== [Test 7/13] Two-Stage Geometric EMA (Sandwich Blocked + 6-Block Confirmed Catch-Up) ===');
     await (await deployer.sendTransaction({ to: vaultAddr, value: ethers.parseEther('0.25') })).wait();
     await (await vault.syncTax()).wait();
 
@@ -1179,7 +1182,7 @@ async function main() {
     // =========================================================================
     // TEST 8: Zero-Net-Cost Keeper 10-Round Native BNB Growth Proof
     // =========================================================================
-    console.log('\n=== [Test 8/12] Zero-Net-Cost Keeper 10-Round Proof (0.002 BNB Dust Strictly Grows) ===');
+    console.log('\n=== [Test 8/13] Zero-Net-Cost Keeper 10-Round Proof (0.002 BNB Dust Strictly Grows) ===');
     const tinyKeeper = ethers.Wallet.createRandom().connect(provider);
     await (await deployer.sendTransaction({ to: tinyKeeper.address, value: ethers.parseEther('0.002') })).wait();
     const keeperBalStart = await provider.getBalance(tinyKeeper.address);
@@ -1232,7 +1235,7 @@ async function main() {
     // =========================================================================
     // TEST 9: 60-Round Randomized Multi-Engine Invariant Fuzz Stress Test
     // =========================================================================
-    console.log('\n=== [Test 9/12] 60-Round Randomized Multi-Engine Fuzz (FlashBurn + CreditBank + PQ Lock + Brain) ===');
+    console.log('\n=== [Test 9/13] 60-Round Randomized Multi-Engine Fuzz (FlashBurn + CreditBank + PQ Lock + Research Fund + Brain) ===');
     const rng = mulberry32(20270563);
     let prevFloor = await creditBank.provableFloorPrice();
     const startFloorFuzz = prevFloor;
@@ -1247,6 +1250,7 @@ async function main() {
       repay: 0,
       defaultBurn: 0,
       dumpPump: 0,
+      researchSettle: 0,
     };
 
     for (const u of [alice, bob, charlie, arbBot]) {
@@ -1257,7 +1261,9 @@ async function main() {
 
     for (let step = 1; step <= 60; step++) {
       await mineBlocks(provider, 1 + Math.floor(rng() * 4), 3600);
-      const action = Math.floor(rng() * 9);
+      const rfBeforeStep = await vault.researchFundReserveWei();
+      let settledResearchThisStep = false;
+      const action = Math.floor(rng() * 10);
       try {
         if (action === 0) {
           const amt = ethers.parseEther((0.02 + rng() * 0.23).toFixed(4));
@@ -1342,6 +1348,12 @@ async function main() {
               break;
             }
           }
+        } else if (action === 8) {
+          if ((await vault.researchFundReserveWei()) > 0n) {
+            await (await vault.connect(charlie).settleResearchFund()).wait();
+            settledResearchThisStep = true;
+            fuzzCounts.researchSettle++;
+          }
         } else {
           const sellAmt = ethers.parseEther(String(500_000 + Math.floor(rng() * 1_500_000)));
           if ((await taxToken.balanceOf(deployer.address)) >= sellAmt) {
@@ -1366,12 +1378,22 @@ async function main() {
       const [vSolv, vRaw, vAcc] = await vault.solvencyInvariantCheck();
       const [cSolv, cRaw, cAcc] = await creditBank.solvencyInvariantCheck();
       const pol = await vault.activePolicy();
+      const rfAfterStep = await vault.researchFundReserveWei();
+      const stNow = await vault.stats();
 
       assert.equal(backing, floorRes + debt);
       assert(floorRes * 10_000n >= backing * 500n, `Fuzz step ${step}: 5% reserve ratio violation`);
       assert(curFloor >= prevFloor, `Fuzz step ${step}: MONOTONIC FLOOR VIOLATION ${curFloor} < ${prevFloor}`);
       assert.equal(vSolv, true, `Fuzz step ${step}: Vault solvency violation raw=${vRaw} < acc=${vAcc}`);
       assert.equal(cSolv, true, `Fuzz step ${step}: CreditBank solvency violation raw=${cRaw} < acc=${cAcc}`);
+      assert.equal(
+        stNow.totalResearchFundSettledWei + rfAfterStep,
+        stNow.totalResearchFundAccruedWei,
+        `Fuzz step ${step}: Research fund conservation violation`,
+      );
+      if (!settledResearchThisStep) {
+        assert(rfAfterStep >= rfBeforeStep, `Fuzz step ${step}: Research fund leaked during protocol operation`);
+      }
       assert(pol.burnSplitBps >= 5000n && pol.burnSplitBps <= 7500n);
       assert(pol.auctionDecayLambdaBps >= 15n && pol.auctionDecayLambdaBps <= 200n);
       assert(pol.surgeAggressionBps >= 10_000n && pol.surgeAggressionBps <= 30_000n);
@@ -1398,7 +1420,7 @@ async function main() {
     // =========================================================================
     // TEST 10: Math Overflow, Return-Bomb, Actor Drift & V3 sqrtPriceX96 Extremes
     // =========================================================================
-    console.log('\n=== [Test 10/12] Math Bounds + Return-Bomb + Actor Drift + V3 sqrtPriceX96 Extremes ===');
+    console.log('\n=== [Test 10/13] Math Bounds + Return-Bomb + Actor Drift + V3 sqrtPriceX96 Extremes ===');
     for (let k = 1n; k <= 10n; k++) {
       const yBefore = await gasBench.probeExpNegWad(k * LN2_WAD - 1n);
       const yExact = await gasBench.probeExpNegWad(k * LN2_WAD);
@@ -1462,7 +1484,7 @@ async function main() {
     // =========================================================================
     // TEST 11: Dynamic Tax-LTV Cross-Contract Ratchet + Burn-to-DEAD Zero Double-Debit + Pool-Match Oracle
     // =========================================================================
-    console.log('\n=== [Test 11/12] Dynamic Tax-LTV Ratchet + Burn-to-DEAD Zero Double-Debit + Pool-Match Guard ===');
+    console.log('\n=== [Test 11/13] Dynamic Tax-LTV Ratchet + Burn-to-DEAD Zero Double-Debit + Pool-Match Guard ===');
     const taxLtvPortal = await portalCurveFactory.deploy();
     await taxLtvPortal.waitForDeployment();
     const taxLtvToken = await tokenFactory.deploy(deployer.address, 0);
@@ -1556,7 +1578,7 @@ async function main() {
     // =========================================================================
     // TEST 12: Flash-Burn Adversarial Attacks (Theft, Under-Burn, Cross-Contract Default-Credit Theft)
     // =========================================================================
-    console.log('\n=== [Test 12/12] Adversarial Flash-Burn Security Checks (Theft / Under-Burn / Default-Credit Theft) ===');
+    console.log('\n=== [Test 12/13] Adversarial Flash-Burn Security Checks (Theft / Under-Burn / Default-Credit Theft) ===');
     const malFlash = await new ethers.ContractFactory(malFlashArt.abi, malFlashArt.bytecode, deployer).deploy();
     await malFlash.waitForDeployment();
     const malFlashAddr = await malFlash.getAddress();
@@ -1606,8 +1628,369 @@ async function main() {
     );
     report.tests.test12_flashBurnAdversarial = { pass: true };
 
+    // =========================================================================
+    // TEST 13: Immutable 20% Protocol Research Fund (Exact Wei Conservation, Gas Tank Overflow,
+    //          Permissionless Settle, Restricted Claim & Treasury Rotation, Isolation & Reentrancy)
+    // =========================================================================
+    console.log(
+      '\n=== [Test 13/13] 20% Protocol Research Fund Conservation, Settlement/Claim/Rotation, Isolation & Reentrancy ===',
+    );
+    const researchWallet = await makeFundedWallet('20');
+    const customResearchDest = ethers.Wallet.createRandom();
+    const rotatedTreasuryWallet = await makeFundedWallet('20');
+
+    const rfPortal = await portalCurveFactory.deploy();
+    await rfPortal.waitForDeployment();
+    const rfToken = await tokenFactory.deploy(deployer.address, 300);
+    await rfToken.waitForDeployment();
+    const rfTokenAddr = await rfToken.getAddress();
+
+    // Constructor MUST reject zero researchTreasury with ZeroAddress()
+    const zeroRfBrain = await brainFactory.deploy(pqAddr, deployer.address, gen1.w1, gen1.b1, gen1.w2, gen1.b2);
+    await zeroRfBrain.waitForDeployment();
+    const zeroRfBank = await creditBankFactory.deploy(pqAddr, await rfPortal.getAddress(), deployer.address);
+    await zeroRfBank.waitForDeployment();
+    const badVaultTx = await vaultFactory.getDeployTransaction({
+      brain: await zeroRfBrain.getAddress(),
+      pqVerifier: pqAddr,
+      creditBank: await zeroRfBank.getAddress(),
+      portal: await rfPortal.getAddress(),
+      pancakeV2Router: BSC_PANCAKE_V2_ROUTER,
+      pancakeV2Factory: BSC_PANCAKE_V2_FACTORY,
+      pancakeV3Router: BSC_PANCAKE_V3_ROUTER,
+      pancakeV3Factory: BSC_PANCAKE_V3_FACTORY,
+      wbnb: BSC_WBNB,
+      bootstrapper: deployer.address,
+      researchTreasury: ethers.ZeroAddress,
+    });
+    await assert.rejects(
+      () => provider.call({ from: deployer.address, data: badVaultTx.data }),
+      /revert/i,
+      'Constructor must reject researchTreasury == address(0)',
+    );
+
+    const rfBundle = await deployVaultBundle({
+      pqAddr,
+      portalAddr: await rfPortal.getAddress(),
+      researchTreasury: researchWallet.address,
+    });
+    const rfVault = rfBundle.vault;
+    const rfBank = rfBundle.creditBank;
+    const rfVaultAddr = await rfVault.getAddress();
+    const rfBankAddr = await rfBank.getAddress();
+
+    await (await rfToken.transfer(await rfPortal.getAddress(), ethers.parseEther('400000000'))).wait();
+    await (await rfToken.transfer(alice.address, ethers.parseEther('50000000'))).wait();
+    await (
+      await rfPortal.initCurve(rfTokenAddr, rfVaultAddr, ethers.parseEther('20'), ethers.parseEther('400000000'))
+    ).wait();
+    await (await rfBank.bindVaultAndToken(rfVaultAddr, rfTokenAddr)).wait();
+    await (await rfVault.bindToken(rfTokenAddr)).wait();
+
+    assert.equal(await rfVault.RESEARCH_FUND_BPS(), 2000n, 'RESEARCH_FUND_BPS must be immutable 2000');
+    assert.equal(await rfVault.researchTreasury(), researchWallet.address);
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+
+    // 13A: Exact wei-by-wei conservation with Gas Tank UNFILLED (odd wei prime-like amount)
+    const oddTax1 = 123_456_789_012_345_679n; // ~0.123456789 BNB
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: oddTax1 })).wait();
+
+    // Preview while unsynced MUST match exact 20%/80% split before syncTax()
+    const pvBeforeSync = await rfVault.previewPulsePayout(450_000n, 120_000_000n);
+    const expRf1 = (oddTax1 * 2000n) / 10_000n;
+    const expNet1 = oddTax1 - expRf1;
+    const expGas1 = (expNet1 * 500n) / 10_000n;
+    const expBurn1 = (expNet1 * 6500n) / 10_000n;
+    const expAuc1 = (expBurn1 * 4000n) / 10_000n;
+    const expGat1 = expBurn1 - expAuc1;
+    const expFloor1 = expNet1 - expGas1 - expBurn1;
+    assert.equal(expRf1 + expGas1 + expAuc1 + expGat1 + expFloor1, oddTax1);
+    assert.equal(pvBeforeSync.availableTaxWei, expGas1 + expGat1, 'previewPulsePayout must match exact 80% protocolNet');
+
+    const rcSync1 = await (await rfVault.syncTax()).wait();
+    const taxEv1 = rcSync1.logs
+      .map((l) => {
+        try {
+          return vIface.parseLog(l);
+        } catch {
+          return null;
+        }
+      })
+      .find((p) => p?.name === 'TaxSynced');
+    assert(taxEv1, 'TaxSynced event must be emitted');
+    assert.equal(taxEv1.args.deltaWei, oddTax1);
+    assert.equal(taxEv1.args.researchFundAdded, expRf1);
+    assert.equal(taxEv1.args.gasTankAdded, expGas1);
+    assert.equal(taxEv1.args.auctionAdded, expAuc1);
+    assert.equal(taxEv1.args.gatlingAdded, expGat1);
+    assert.equal(taxEv1.args.floorForwarded, expFloor1);
+    assert.equal(taxEv1.args.burnSplitBps, 6500n);
+    assert.equal(
+      taxEv1.args.researchFundAdded +
+        taxEv1.args.gasTankAdded +
+        taxEv1.args.auctionAdded +
+        taxEv1.args.gatlingAdded +
+        taxEv1.args.floorForwarded,
+      oddTax1,
+      'Unfilled Gas Tank wei conservation must be exact to 0 wei',
+    );
+    assert.equal(await rfVault.researchFundReserveWei(), expRf1);
+    assert.equal(await rfBank.floorReserveBNB(), expFloor1);
+    const rfTel1 = await rfVault.vaultTelemetry();
+    assert.equal(rfTel1.researchFundReserve, expRf1);
+    assert.equal(rfTel1.researchTreasury, researchWallet.address);
+
+    // 13B: Exact wei-by-wei conservation with Gas Tank FULL (0.05 BNB cap -> 100% gas share overflows to Floor Reserve!)
+    await (await rfVault.depositGasTank({ value: ethers.parseEther('0.05') })).wait();
+    assert.equal(await rfVault.gasTankWei(), ethers.parseEther('0.05'), 'Gas tank must hit 0.05 BNB hard cap');
+    const floorBeforeFullTax = await rfBank.floorReserveBNB();
+
+    const oddTax2 = 777_777_777_777_777_777n;
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: oddTax2 })).wait();
+    const rcSync2 = await (await rfVault.syncTax()).wait();
+    const taxEv2 = rcSync2.logs
+      .map((l) => {
+        try {
+          return vIface.parseLog(l);
+        } catch {
+          return null;
+        }
+      })
+      .find((p) => p?.name === 'TaxSynced');
+    const expRf2 = (oddTax2 * 2000n) / 10_000n;
+    const expNet2 = oddTax2 - expRf2;
+    const expBurn2 = (expNet2 * 6500n) / 10_000n;
+    const expAuc2 = (expBurn2 * 4000n) / 10_000n;
+    const expGat2 = expBurn2 - expAuc2;
+    const expFloor2 = expNet2 - expBurn2; // 100% of 5% gas share overflowed into Floor Reserve!
+    assert.equal(taxEv2.args.gasTankAdded, 0n, 'Full Gas Tank must take 0 wei');
+    assert.equal(taxEv2.args.researchFundAdded, expRf2);
+    assert.equal(taxEv2.args.auctionAdded, expAuc2);
+    assert.equal(taxEv2.args.gatlingAdded, expGat2);
+    assert.equal(taxEv2.args.floorForwarded, expFloor2);
+    assert.equal(
+      taxEv2.args.researchFundAdded +
+        taxEv2.args.gasTankAdded +
+        taxEv2.args.auctionAdded +
+        taxEv2.args.gatlingAdded +
+        taxEv2.args.floorForwarded,
+      oddTax2,
+      'Full Gas Tank overflow wei conservation must be exact to 0 wei',
+    );
+    assert.equal(await rfBank.floorReserveBNB(), floorBeforeFullTax + expFloor2);
+
+    // 13C: CreditBank 0.5% loan origination fee MUST remain 100% exempt from 20% Research Fund deduction
+    const rfBeforeBorrow = await rfVault.researchFundReserveWei();
+    await (await rfToken.connect(alice).approve(rfBankAddr, ethers.MaxUint256)).wait();
+    await (
+      await rfBank.connect(alice).borrowBNB(ethers.parseEther('10000000'), 7 * 86400, await rfBank.effectiveLtvBps(), ethers.ZeroHash)
+    ).wait();
+    assert.equal(
+      await rfVault.researchFundReserveWei(),
+      rfBeforeBorrow,
+      'CreditBank 0.5% origination fee must NEVER deduct Research Fund',
+    );
+
+    // 13D: Strict Fund Isolation Redline — pulseNeuralBurn, gas reimbursement, CGDA fill & flash-burn NEVER touch researchFundReserveWei
+    const rfBeforeOps = await rfVault.researchFundReserveWei();
+    assert(rfBeforeOps > 0n);
+    await (await rfVault.connect(alice).pulseNeuralBurn(1n, 2, { gasPrice: 120_000_000n })).wait();
+    // pulse on inner curve rebates 3% tax into pendingTaxWei -> syncTax only increases researchFundReserveWei, NEVER decreases it!
+    assert((await rfVault.researchFundReserveWei()) >= rfBeforeOps, 'pulseNeuralBurn + gas reimburse must NEVER reduce researchFundReserveWei');
+    await (await rfToken.connect(alice).approve(rfVaultAddr, ethers.MaxUint256)).wait();
+    const rfAuc = await rfVault.activeAuction();
+    if (rfAuc.active) {
+      const rfReq = await rfVault.requiredAuctionTokens();
+      const rfBeforeFill = await rfVault.researchFundReserveWei();
+      await (await rfVault.connect(alice).fillBurnAuction((rfReq * 120n) / 100n, alice.address)).wait();
+      assert((await rfVault.researchFundReserveWei()) >= rfBeforeFill, 'fillBurnAuction must NEVER reduce researchFundReserveWei');
+    }
+    // Graduate rfToken onto PancakeSwap V2 (dip spot ~4.17e-8 vs EMA ~5.0e-8) and verify flashFillBurnAuction never touches researchFundReserveWei
+    await (await rfToken.approve(BSC_PANCAKE_V2_ROUTER, ethers.MaxUint256)).wait();
+    await (
+      await pcsRouter.addLiquidityETH(
+        rfTokenAddr,
+        ethers.parseEther('360000000'),
+        0,
+        0,
+        deployer.address,
+        (await provider.getBlock('latest')).timestamp + 3600,
+        { value: ethers.parseEther('15') },
+      )
+    ).wait();
+    const rfPairAddr = await pcsFactory.getPair(rfTokenAddr, BSC_WBNB);
+    await (await rfPortal.graduateToDex(rfPairAddr)).wait();
+    if (!(await rfVault.activeAuction()).active) {
+      await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.20') })).wait();
+      await (await rfVault.syncTax()).wait();
+      await (await rfVault.openBurnAuction()).wait();
+    }
+    // Wait 360 blocks (< 400 stale window) so even at min lambda=15 bps & 1.45x fast-fill start, auction decays to minTokensFloor
+    await mineBlocks(provider, 360);
+    const rfFlashAuc = await rfVault.activeAuction();
+    const rfBeforeFlash = await rfVault.researchFundReserveWei();
+    const rfFlashData = coder.encode(
+      ['address', 'address', 'uint256', 'bool'],
+      [BSC_PANCAKE_V2_ROUTER, BSC_WBNB, (rfFlashAuc.bnbPayout * 94n) / 100n, false],
+    );
+    await (await rfVault.connect(arbBot).flashFillBurnAuction(flashArbAddr, rfFlashData)).wait();
+    assert((await rfVault.researchFundReserveWei()) >= rfBeforeFlash, 'flashFillBurnAuction must NEVER reduce researchFundReserveWei');
+    // Research treasury has zero privilege over CreditBank or the remaining 80% protocol reserves
+    assert.equal(await rfBank.owner(), ethers.ZeroAddress);
+
+    // 13E: Permissionless settleResearchFund() auto-syncs pending tax and pays directly to researchTreasury
+    const extraUnsynced1 = ethers.parseEther('0.05');
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: extraUnsynced1 })).wait();
+    const expectedPayout1 = (await rfVault.researchFundReserveWei()) + (extraUnsynced1 * 2000n) / 10_000n;
+    const treasuryBalBefore1 = await provider.getBalance(researchWallet.address);
+    const rcSettle = await (await rfVault.connect(bob).settleResearchFund({ gasPrice: 120_000_000n })).wait();
+    const treasuryBalAfter1 = await provider.getBalance(researchWallet.address);
+    assert.equal(treasuryBalAfter1 - treasuryBalBefore1, expectedPayout1, 'settleResearchFund must pay exact accrued + auto-synced 20% to researchTreasury');
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+    const rfStats1 = await rfVault.stats();
+    assert.equal(rfStats1.totalResearchFundSettledWei, rfStats1.totalResearchFundAccruedWei);
+    const settleEv = rcSettle.logs
+      .map((l) => {
+        try {
+          return vIface.parseLog(l);
+        } catch {
+          return null;
+        }
+      })
+      .find((p) => p?.name === 'ResearchFundSettled');
+    assert(settleEv && settleEv.args.caller === bob.address && settleEv.args.recipient === researchWallet.address && settleEv.args.amountWei === expectedPayout1);
+    // Calling again with 0 balance MUST revert NothingToClaim()
+    await assert.rejects(() => rfVault.connect(bob).settleResearchFund.staticCall(), /revert/i);
+
+    // 13F: Restricted claimResearchFund(customTo) — ONLY researchTreasury may call; direct payout with zero hop
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.10') })).wait();
+    await assert.rejects(
+      () => rfVault.connect(alice).claimResearchFund.staticCall(alice.address),
+      /revert/i,
+      'Non-treasury claimResearchFund must revert OnlyResearchTreasury',
+    );
+    await assert.rejects(
+      () => rfVault.connect(researchWallet).claimResearchFund.staticCall(ethers.ZeroAddress),
+      /revert/i,
+      'claimResearchFund(address(0)) must revert ZeroAddress',
+    );
+    const destBalBefore = await provider.getBalance(customResearchDest.address);
+    const rcClaim = await (
+      await rfVault.connect(researchWallet).claimResearchFund(customResearchDest.address, { gasPrice: 120_000_000n })
+    ).wait();
+    assert.equal((await provider.getBalance(customResearchDest.address)) - destBalBefore, ethers.parseEther('0.02'));
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+    await assert.rejects(() => rfVault.connect(researchWallet).claimResearchFund.staticCall(customResearchDest.address), /revert/i);
+
+    // 13G: setResearchTreasury(newTreasury) rotation + zero-address rejection + old treasury revoked
+    await assert.rejects(() => rfVault.connect(alice).setResearchTreasury.staticCall(alice.address), /revert/i);
+    await assert.rejects(() => rfVault.connect(researchWallet).setResearchTreasury.staticCall(ethers.ZeroAddress), /revert/i);
+    const rcRot = await (await rfVault.connect(researchWallet).setResearchTreasury(rotatedTreasuryWallet.address)).wait();
+    const rotEv = rcRot.logs
+      .map((l) => {
+        try {
+          return vIface.parseLog(l);
+        } catch {
+          return null;
+        }
+      })
+      .find((p) => p?.name === 'ResearchTreasuryUpdated');
+    assert(rotEv && rotEv.args.oldTreasury === researchWallet.address && rotEv.args.newTreasury === rotatedTreasuryWallet.address);
+    assert.equal(await rfVault.researchTreasury(), rotatedTreasuryWallet.address);
+    // Old treasury is immediately revoked
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.05') })).wait();
+    await assert.rejects(() => rfVault.connect(researchWallet).claimResearchFund.staticCall(researchWallet.address), /revert/i);
+    await assert.rejects(() => rfVault.connect(researchWallet).setResearchTreasury.staticCall(researchWallet.address), /revert/i);
+    // New treasury can claim cleanly
+    const rotDestBefore = await provider.getBalance(customResearchDest.address);
+    await (await rfVault.connect(rotatedTreasuryWallet).claimResearchFund(customResearchDest.address)).wait();
+    assert.equal((await provider.getBalance(customResearchDest.address)) - rotDestBefore, ethers.parseEther('0.01'));
+
+    // 13H: Reentrancy attack defense on BOTH settleResearchFund() and claimResearchFund()
+    const reentrantMock = await new ethers.ContractFactory(
+      reentrantTreasuryArt.abi,
+      reentrantTreasuryArt.bytecode,
+      deployer,
+    ).deploy();
+    await reentrantMock.waitForDeployment();
+    const reentrantAddr = await reentrantMock.getAddress();
+    await (await rfVault.connect(rotatedTreasuryWallet).setResearchTreasury(reentrantAddr)).wait();
+
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.10') })).wait();
+    await (await rfVault.syncTax()).wait();
+    const expectedReentAmt = ethers.parseEther('0.02');
+    assert.equal(await rfVault.researchFundReserveWei(), expectedReentAmt);
+
+    // Mode 1: Reenter settleResearchFund() and bubble revert -> entire tx reverts & reserve stays intact
+    await (await reentrantMock.configure(rfVaultAddr, 1)).wait();
+    await assert.rejects(() => rfVault.connect(bob).settleResearchFund.staticCall(), /revert/i);
+    assert.equal(await rfVault.researchFundReserveWei(), expectedReentAmt);
+
+    // Mode 2: Reenter claimResearchFund() and bubble revert -> entire tx reverts & reserve stays intact
+    await (await reentrantMock.configure(rfVaultAddr, 2)).wait();
+    await assert.rejects(() => reentrantMock.callClaim.staticCall(reentrantAddr), /revert/i);
+    assert.equal(await rfVault.researchFundReserveWei(), expectedReentAmt);
+
+    const REENTRANCY_SEL = ethers.id('Reentrancy()').slice(0, 10);
+
+    // Mode 3: Reenter settleResearchFund() and capture inner revert selector -> inner MUST revert Reentrancy(), outer pays ONLY once!
+    await (await reentrantMock.configure(rfVaultAddr, 3)).wait();
+    const mockBalBefore3 = await provider.getBalance(reentrantAddr);
+    await (await rfVault.connect(bob).settleResearchFund()).wait();
+    assert.equal(await reentrantMock.reentrancyAttempted(), true);
+    assert.equal(await reentrantMock.innerCallOk(), false, 'Reentrancy into settleResearchFund MUST fail');
+    assert.equal(await reentrantMock.lastInnerRevertSelector(), REENTRANCY_SEL, 'Inner revert selector MUST be Reentrancy()');
+    assert.equal((await provider.getBalance(reentrantAddr)) - mockBalBefore3, expectedReentAmt, 'Must pay exactly once');
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+
+    // Mode 4: Reenter claimResearchFund() and capture inner revert selector -> inner MUST revert Reentrancy(), outer pays ONLY once!
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.10') })).wait();
+    await (await reentrantMock.configure(rfVaultAddr, 4)).wait();
+    const mockBalBefore4 = await provider.getBalance(reentrantAddr);
+    await (await reentrantMock.callClaim(reentrantAddr)).wait();
+    assert.equal(await reentrantMock.reentrancyAttempted(), true);
+    assert.equal(await reentrantMock.innerCallOk(), false, 'Reentrancy into claimResearchFund MUST fail');
+    assert.equal(await reentrantMock.lastInnerRevertSelector(), REENTRANCY_SEL, 'Inner revert selector MUST be Reentrancy()');
+    assert.equal((await provider.getBalance(reentrantAddr)) - mockBalBefore4, expectedReentAmt, 'Must pay exactly once');
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+
+    // Mode 5: Reenter setResearchTreasury() during settleResearchFund() callback -> MUST revert Reentrancy() & preserve treasury!
+    await (await deployer.sendTransaction({ to: rfVaultAddr, value: ethers.parseEther('0.10') })).wait();
+    await (await reentrantMock.configure(rfVaultAddr, 5)).wait();
+    const mockBalBefore5 = await provider.getBalance(reentrantAddr);
+    await (await rfVault.connect(bob).settleResearchFund()).wait();
+    assert.equal(await reentrantMock.reentrancyAttempted(), true);
+    assert.equal(await reentrantMock.innerCallOk(), false, 'Reentrancy into setResearchTreasury MUST fail');
+    assert.equal(await reentrantMock.lastInnerRevertSelector(), REENTRANCY_SEL, 'Inner revert selector MUST be Reentrancy()');
+    assert.equal(await rfVault.researchTreasury(), reentrantAddr, 'researchTreasury MUST remain unchanged on blocked reentrancy');
+    assert.equal((await provider.getBalance(reentrantAddr)) - mockBalBefore5, expectedReentAmt, 'Must pay exactly once');
+    assert.equal(await rfVault.researchFundReserveWei(), 0n);
+
+    const [rfVSolv, rfVRaw, rfVAcc] = await rfVault.solvencyInvariantCheck();
+    const [rfCSolv, rfCRaw, rfCAcc] = await rfBank.solvencyInvariantCheck();
+    assert.equal(rfVSolv, true);
+    assert.equal(rfVRaw, rfVAcc);
+    assert.equal(rfCSolv, true);
+    assert.equal(rfCRaw, rfCAcc);
+
+    console.log(
+      `  [PASS] 20% Research Fund: exact wei conservation (unfilled + 0.05 BNB full-tank overflow) | settleResearchFund (gas=${rcSettle.gasUsed}) | claimResearchFund (gas=${rcClaim.gasUsed}) | isolation + Reentrancy(${REENTRANCY_SEL}) blocked`,
+    );
+    report.gasBenchmarks.settleResearchFundGas = Number(rcSettle.gasUsed);
+    report.gasBenchmarks.claimResearchFundGas = Number(rcClaim.gasUsed);
+    report.tests.test13_researchFund20PctIsolationAndReentrancy = {
+      pass: true,
+      researchFundBps: 2000,
+      reentrancySelectorBlocked: REENTRANCY_SEL,
+      unfilledWeiConservationExact: true,
+      fullGasTankOverflowConservationExact: true,
+      creditBankOrigFeeExempt: true,
+    };
+
     report.securityInvariantChecks = {
       pendingOutflowAccountingExact: true,
+      researchFund20PctImmutableAndWeiConserved: true,
+      researchFundStrictIsolationAndReentrancyBlocked: true,
       twoStageGeometricEmaBlocks100PctSandwichAndTracksRally: true,
       incentivizedPokeOracleAnd400BlockStaleRecycle: true,
       zeroCapitalFlashBurnArbitrageVerified: true,
@@ -1630,7 +2013,7 @@ async function main() {
 
     fs.writeFileSync(path.join(ARTIFACTS_DIR, 'bsc-fork-benchmark-report.json'), JSON.stringify(report, null, 2) + '\n');
     console.log('\n================================================================================');
-    console.log('ALL 12/12 BSC MAINNET (56) ANVIL FORK SUITES PASS (SynapseQ V3)!');
+    console.log('ALL 13/13 BSC MAINNET (56) ANVIL FORK SUITES PASS (SynapseQ V3)!');
     console.log(`Benchmark report saved -> ${path.join(ARTIFACTS_DIR, 'bsc-fork-benchmark-report.json')}`);
     console.log('================================================================================');
   } finally {

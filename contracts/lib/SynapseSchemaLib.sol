@@ -51,6 +51,8 @@ struct TelemetryView {
     uint16 antiMevMaxSlippageBps;
     bool auctionActive;
     uint256 auctionReqTokens;
+    uint256 researchFundReserve;
+    address researchTreasury;
 }
 
 interface IVaultReadSurface {
@@ -63,6 +65,8 @@ interface IVaultReadSurface {
     function currentVenue() external view returns (uint8);
     function currentSpotPriceWei() external view returns (uint256);
     function pendingTaxWei() external view returns (uint256);
+    function researchFundReserveWei() external view returns (uint256);
+    function researchTreasury() external view returns (address);
     function auctionFreeWei() external view returns (uint256);
     function gatlingReserveWei() external view returns (uint256);
     function gasTankWei() external view returns (uint256);
@@ -113,6 +117,7 @@ interface IBrainRead {
 /// @notice Stateless immutable UI schema, venue/oracle reader, CGDA decay evaluator, keeper preview,
 ///         and telemetry lens deployed by NeuroQuantumFlapVaultV3.
 contract SynapseUISchema {
+    uint16 public constant RESEARCH_FUND_BPS = 2000;
     uint16 internal constant GAS_TANK_TAX_BPS = 500;
     uint16 internal constant AUCTION_SHARE_OF_BURN_BPS = 4000;
     uint256 internal constant MAX_GAS_TANK_WEI = 0.05 ether;
@@ -134,7 +139,7 @@ contract SynapseUISchema {
 
     function buildUISchema() external pure returns (VaultUISchema memory s) {
         s.vaultType = "SYNAPSE-PQ3";
-        s.description = "Autonomous Yul RL + Dual-PQ + CGDA Flash-Burn + Floor Credit Vault V3";
+        s.description = "Autonomous Yul RL + Dual-PQ + CGDA Flash-Burn + Floor Credit Vault V3 (20% immutable Protocol Research Fund / 80% autonomous treasury)";
         s.methods = new VaultMethodSchema[](4);
 
         s.methods[0].name = "pulseNeuralBurn";
@@ -610,10 +615,15 @@ contract SynapseUISchema {
             uint256 projGasTank = v.gasTankWei();
             uint256 projGatling = v.gatlingReserveWei();
             if (unsynced > 0) {
-                uint256 gShare = (unsynced * GAS_TANK_TAX_BPS) / 10_000;
+                uint256 researchShare = (unsynced * RESEARCH_FUND_BPS) / 10_000;
+                uint256 protocolNet = unsynced - researchShare;
+                uint256 gShare = (protocolNet * GAS_TANK_TAX_BPS) / 10_000;
                 uint256 gRoom = projGasTank < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - projGasTank : 0;
                 projGasTank += gShare < gRoom ? gShare : gRoom;
-                uint256 burnShare = (unsynced * uint256(burnSplitBps)) / 10_000;
+                uint256 burnBps = uint256(burnSplitBps);
+                if (burnBps < 5000) burnBps = 5000;
+                if (burnBps > 7500) burnBps = 7500;
+                uint256 burnShare = (protocolNet * burnBps) / 10_000;
                 projGatling += burnShare - (burnShare * AUCTION_SHARE_OF_BURN_BPS) / 10_000;
             }
 
@@ -681,5 +691,7 @@ contract SynapseUISchema {
         t.brainSynapseHash = synHash;
         (t.burnSplitBps, t.auctionDecayLambdaBps, t.surgeAggressionBps, t.antiMevMaxSlippageBps,) = v.activePolicy();
         t.auctionReqTokens = v.requiredAuctionTokens();
+        t.researchFundReserve = v.researchFundReserveWei();
+        t.researchTreasury = v.researchTreasury();
     }
 }

@@ -40,7 +40,11 @@ interface IFlashBurnReceiver {
 }
 
 /// @title NeuroQuantumFlapVaultV3
-/// @notice Zero-admin, non-pausable BSC Flap V6 autonomous vault coordinating:
+/// @notice Non-pausable BSC Flap V6 autonomous vault combining an immutable 20% Protocol Research Fund
+///         allocation (for post-quantum cryptography research, formal verification, and protocol infrastructure)
+///         with an isolated, zero-owner 80% autonomous protocol treasury coordinating:
+///         - Protocol Research Fund (`RESEARCH_FUND_BPS = 2000`, 20.00% immutable allocation), permissionlessly
+///           settleable and strictly isolated from protocol reserves
 ///         - Chamber 1: CGDA Dutch burn auctions with zero-capital flash burn and incentivized stale recycle
 ///         - Chamber 2: Recursive neural buyback-burn across Flap Curve, PancakeSwap V2, and PancakeSwap V3
 ///         - Chamber 3: Companion `SynapseFloorCreditBank` for monotonic floor reserve & PQ Vault Locks
@@ -56,6 +60,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
 
     bytes32 internal constant ACTION_PULSE_BURN = keccak256("SYNAPSE_PQ27_PULSE_BURN");
 
+    uint16 public constant RESEARCH_FUND_BPS = 2000;
     uint16 internal constant GAS_TANK_TAX_BPS = 500;
     uint16 internal constant AUCTION_SHARE_OF_BURN_BPS = 4000;
 
@@ -95,10 +100,11 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
         address pancakeV3Factory;
         address wbnb;
         address bootstrapper;
+        address researchTreasury;
     }
 
     // -------------------------------------------------------------------------
-    // Immutables (Zero Admin / Zero Owner)
+    // Immutables (Zero Protocol-Treasury Owner)
     // -------------------------------------------------------------------------
     YulActorCriticBrain public immutable brain;
     DualPQHookeVerifier public immutable pqVerifier;
@@ -129,6 +135,8 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
     uint128 private _receiveNonce;
 
     uint256 public pendingTaxWei;
+    address public researchTreasury;
+    uint256 public researchFundReserveWei;
     uint256 public auctionFreeWei;
     uint256 public gatlingReserveWei;
     uint256 public gasTankWei;
@@ -170,6 +178,8 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
         uint256 totalGasReimbursedWei;
         uint256 totalCallerBountyWei;
         uint256 pulseCount;
+        uint256 totalResearchFundAccruedWei;
+        uint256 totalResearchFundSettledWei;
     }
 
     ProtocolStats public stats;
@@ -207,8 +217,11 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
         uint64 indexed oldAuctionId, uint128 refundedBnb, uint64 indexed newAuctionId, uint256 reimburseWei
     );
     event GasTankDeposited(address indexed sender, uint256 addedToTankWei, uint256 overflowToFloorWei);
+    event ResearchFundSettled(address indexed caller, address indexed recipient, uint256 amountWei);
+    event ResearchTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
     event TaxSynced(
         uint256 deltaWei,
+        uint256 researchFundAdded,
         uint256 gasTankAdded,
         uint256 auctionAdded,
         uint256 gatlingAdded,
@@ -273,6 +286,8 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
     error ZeroAddress();
     error OnlyBootstrapper();
     error OnlyCreditBank();
+    error OnlyResearchTreasury();
+    error NothingToClaim();
     error TokenAlreadyBound();
     error TokenNotBound();
     error InvalidToken();
@@ -315,7 +330,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
     constructor(VaultConfig memory cfg) {
         if (
             cfg.brain == address(0) || cfg.pqVerifier == address(0) || cfg.creditBank == address(0)
-                || cfg.bootstrapper == address(0)
+                || cfg.bootstrapper == address(0) || cfg.researchTreasury == address(0)
         ) {
             revert ZeroAddress();
         }
@@ -329,6 +344,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
         _pancakeV3Factory = cfg.pancakeV3Factory == address(0) ? DEFAULT_PANCAKE_V3_FACTORY : cfg.pancakeV3Factory;
         _wbnb = cfg.wbnb == address(0) ? DEFAULT_WBNB : cfg.wbnb;
         bootstrapper = cfg.bootstrapper;
+        researchTreasury = cfg.researchTreasury;
         _uiSchema = new SynapseUISchema();
 
         activePolicy = YulActorCriticBrain.NeuralPolicy({
@@ -346,7 +362,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
     // -------------------------------------------------------------------------
 
     function description() public pure override returns (string memory) {
-        return "SynapseQ NeuroQuantumFlapVaultV3: Autonomous Yul RL + Dual-PQ + CGDA Flash-Burn + Floor Credit.";
+        return "SynapseQ NeuroQuantumFlapVaultV3: Autonomous Yul RL + Dual-PQ + CGDA Flash-Burn + Floor Credit Vault with immutable 20% Protocol Research Fund allocation.";
     }
 
     function vaultUISchema() public view override returns (VaultUISchema memory) {
@@ -443,6 +459,44 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
     }
 
     // -------------------------------------------------------------------------
+    // Protocol Research Fund (RESEARCH_FUND_BPS = 2000, Immutable 20% Allocation)
+    // Dedicated to post-quantum cryptography research, formal verification, and protocol infrastructure
+    // -------------------------------------------------------------------------
+
+    /// @notice Permissionlessly syncs latest Flap tax and settles all accrued 20% Protocol Research Fund to `researchTreasury`.
+    function settleResearchFund() external nonReentrant onlyBound returns (uint256 paid) {
+        return _settleResearchFundTo(researchTreasury);
+    }
+
+    /// @notice Allows `researchTreasury` to sync latest Flap tax and withdraw accrued 20% Protocol Research Fund directly to `to`.
+    function claimResearchFund(address payable to) external nonReentrant onlyBound returns (uint256 paid) {
+        if (msg.sender != researchTreasury) revert OnlyResearchTreasury();
+        if (to == address(0)) revert ZeroAddress();
+        return _settleResearchFundTo(to);
+    }
+
+    /// @notice Rotates the Protocol Research Treasury address (only callable by current `researchTreasury`).
+    function setResearchTreasury(address newTreasury) external nonReentrant {
+        if (msg.sender != researchTreasury) revert OnlyResearchTreasury();
+        if (newTreasury == address(0)) revert ZeroAddress();
+        address oldTreasury = researchTreasury;
+        researchTreasury = newTreasury;
+        emit ResearchTreasuryUpdated(oldTreasury, newTreasury);
+    }
+
+    function _settleResearchFundTo(address recipient) internal returns (uint256 paid) {
+        _syncTaxWithReservedOutflow(0);
+        paid = researchFundReserveWei;
+        if (paid == 0) revert NothingToClaim();
+        researchFundReserveWei = 0;
+        unchecked {
+            stats.totalResearchFundSettledWei += paid;
+        }
+        _sendBnb(recipient, paid);
+        emit ResearchFundSettled(msg.sender, recipient, paid);
+    }
+
+    // -------------------------------------------------------------------------
     // Permissionless Tax Sync & Self-Funding Two-Stage Oracle Poke
     // -------------------------------------------------------------------------
 
@@ -515,7 +569,8 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
 
     function totalAccountedWei() public view returns (uint256) {
         unchecked {
-            return pendingTaxWei + auctionFreeWei + uint256(activeAuction.bnbPayout) + gatlingReserveWei + gasTankWei;
+            return pendingTaxWei + researchFundReserveWei + auctionFreeWei + uint256(activeAuction.bnbPayout)
+                + gatlingReserveWei + gasTankWei;
         }
     }
 
@@ -925,6 +980,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
         }
 
         uint256 delta;
+        uint256 researchFundAdded;
         uint256 gasAdded;
         uint256 auctionAdded;
         uint256 gatlingAdded;
@@ -939,7 +995,13 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
             pendingTaxWei = 0;
             stats.totalTaxSyncedWei += delta;
 
-            uint256 gasShare = (delta * GAS_TANK_TAX_BPS) / 10_000;
+            researchFundAdded = (delta * RESEARCH_FUND_BPS) / 10_000;
+            researchFundReserveWei += researchFundAdded;
+            stats.totalResearchFundAccruedWei += researchFundAdded;
+
+            uint256 protocolNet = delta - researchFundAdded;
+
+            uint256 gasShare = (protocolNet * GAS_TANK_TAX_BPS) / 10_000;
             uint256 tankRoom = gasTankWei < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - gasTankWei : 0;
             gasAdded = gasShare < tankRoom ? gasShare : tankRoom;
             gasTankWei += gasAdded;
@@ -947,13 +1009,13 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
             burnBps = activePolicy.burnSplitBps;
             if (burnBps < 5000) burnBps = 5000;
             if (burnBps > 7500) burnBps = 7500;
-            uint256 burnShare = (delta * uint256(burnBps)) / 10_000;
+            uint256 burnShare = (protocolNet * uint256(burnBps)) / 10_000;
             auctionAdded = (burnShare * AUCTION_SHARE_OF_BURN_BPS) / 10_000;
             gatlingAdded = burnShare - auctionAdded;
 
             auctionFreeWei += auctionAdded;
             gatlingReserveWei += gatlingAdded;
-            floorAdded = delta - gasAdded - burnShare;
+            floorAdded = protocolNet - gasAdded - burnShare;
         }
 
         if (floorAdded > 0) {
@@ -963,7 +1025,7 @@ contract NeuroQuantumFlapVaultV3 is VaultBaseV3 {
             creditBank.depositFloorReserve{value: floorAdded}();
         }
 
-        emit TaxSynced(delta, gasAdded, auctionAdded, gatlingAdded, floorAdded, burnBps);
+        emit TaxSynced(delta, researchFundAdded, gasAdded, auctionAdded, gatlingAdded, floorAdded, burnBps);
     }
 
     function _updatePriceOracle(uint256 spot) internal returns (bool stage2Confirmed) {

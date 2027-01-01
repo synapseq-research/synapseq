@@ -1427,7 +1427,7 @@
   "storageLayout": {
     "storage": [
       {
-        "astId": 7968,
+        "astId": 8181,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_w1",
         "offset": 0,
@@ -1435,7 +1435,7 @@
         "type": "t_array(t_uint256)8_storage"
       },
       {
-        "astId": 7970,
+        "astId": 8183,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_b1",
         "offset": 0,
@@ -1443,7 +1443,7 @@
         "type": "t_uint256"
       },
       {
-        "astId": 7974,
+        "astId": 8187,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_w2",
         "offset": 0,
@@ -1451,7 +1451,7 @@
         "type": "t_array(t_uint256)5_storage"
       },
       {
-        "astId": 7976,
+        "astId": 8189,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_b2",
         "offset": 0,
@@ -1459,7 +1459,7 @@
         "type": "t_uint256"
       },
       {
-        "astId": 7978,
+        "astId": 8191,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_hPrev",
         "offset": 0,
@@ -1467,7 +1467,7 @@
         "type": "t_uint256"
       },
       {
-        "astId": 7980,
+        "astId": 8193,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_xEma",
         "offset": 0,
@@ -1475,7 +1475,7 @@
         "type": "t_uint256"
       },
       {
-        "astId": 7984,
+        "astId": 8197,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_w2Anchor",
         "offset": 0,
@@ -1483,7 +1483,7 @@
         "type": "t_array(t_uint256)5_storage"
       },
       {
-        "astId": 7986,
+        "astId": 8199,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_b2Anchor",
         "offset": 0,
@@ -1491,7 +1491,7 @@
         "type": "t_uint256"
       },
       {
-        "astId": 7993,
+        "astId": 8206,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "vault",
         "offset": 0,
@@ -1499,7 +1499,7 @@
         "type": "t_address"
       },
       {
-        "astId": 7995,
+        "astId": 8208,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "vaultBound",
         "offset": 20,
@@ -1507,7 +1507,7 @@
         "type": "t_bool"
       },
       {
-        "astId": 7997,
+        "astId": 8210,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "replayCursor",
         "offset": 21,
@@ -1515,7 +1515,7 @@
         "type": "t_uint8"
       },
       {
-        "astId": 7999,
+        "astId": 8212,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "lastRegimeCode",
         "offset": 22,
@@ -1523,7 +1523,7 @@
         "type": "t_uint8"
       },
       {
-        "astId": 8003,
+        "astId": 8216,
         "contract": "YulActorCriticBrain.sol:YulActorCriticBrain",
         "label": "_replayRing",
         "offset": 0,

@@ -2,9 +2,9 @@
   "schema": "SYNAPSE-Q-V3-PROPERTY-TESTS",
   "project": "SynapseQ V3 (NeuroQuantumFlapVaultV3 + SynapseFloorCreditBank + YulActorCriticBrain)",
   "methodology": "property-based 256-bit arithmetic testing",
-  "generatedAtUtc": "2026-12-31T18:01:49.067Z",
+  "generatedAtUtc": "2027-01-01T10:56:22.363Z",
   "nodeVersion": "v23.11.1",
-  "elapsedMs": 8980,
+  "elapsedMs": 9443,
   "arithmeticModel": "Exact 256-bit BigInt EVM emulation (Solidity 0.8.30 checked uint256, 512-bit mulmod assembly, Yul sdiv/sar/signextend)",
   "prng": "SplitMix64 (BigInt, deterministic seed=20270517)",
   "sourceContractsMirrored": [
@@ -16,6 +16,7 @@
     "scripts/keeper.mjs"
   ],
   "frozenConstantsAligned": {
+    "RESEARCH_FUND_BPS": 2000,
     "STALE_AUCTION_BLOCKS": 400,
     "MIN_CONFIRM_BLOCKS": 6,
     "MAX_OBS_AGE_BLOCKS": 32,
@@ -27,9 +28,9 @@
   },
   "weightsArtifactUsed": "artifacts/initial-weights.json",
   "overallPass": true,
-  "suitesPassed": 9,
-  "suitesTotal": 9,
-  "totalPropertyAssertions": 434610,
+  "suitesPassed": 10,
+  "suitesTotal": 10,
+  "totalPropertyAssertions": 658426,
   "suite1_pade44_expNegWad": {
     "pass": true,
     "checksExecuted": 24129,
@@ -1675,6 +1676,40 @@
       "collateralAccountingViolations": 0,
       "minCashReserveRatioObservedPct": 10.009,
       "minFloorPriceGainPctForZeroDebtHolders": 3.72
+    }
+  },
+  "suite10_research_fund_20pct_conservation_and_floor_monotonicity": {
+    "pass": true,
+    "checksExecuted": 223816,
+    "researchFundBps": 2000,
+    "protocolNetBps": 8000,
+    "weiConservationMatrix": {
+      "randomSamples": 10000,
+      "edgeMatrixSamples": 456,
+      "unfilledGasTankSamples": 6666,
+      "fullGasTankOverflowSamples": 3334,
+      "conservationViolations": 0,
+      "researchCapViolations": 0,
+      "gasTankCapViolations": 0,
+      "fullTankOverflowViolations": 0,
+      "previewPulsePayoutMismatchCount": 0
+    },
+    "integratedFloorMonotonicityAndIsolation": {
+      "scenariosTotal": 1000,
+      "totalTaxSyncedEvents": 12000,
+      "totalResearchSettlements": 6000,
+      "totalPulsesSimulated": 11998,
+      "totalLoansSimulated": 4000,
+      "totalDefaultsSimulated": 4000,
+      "totalGrossTaxSyncedBNB": "11768.166259",
+      "totalResearchFundAccruedBNB": "2353.633251",
+      "totalResearchFundSettledBNB": "2155.730375",
+      "floorMonotonicityViolations": 0,
+      "vaultSolvencyViolations": 0,
+      "creditBankReserveRatioViolations": 0,
+      "researchFundIsolationViolations": 0,
+      "creditBankOrigFeeLeakageEvents": 0,
+      "minFloorPriceGainPctObserved": 3.113
     }
   }
 }

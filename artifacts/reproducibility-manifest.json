@@ -34,8 +34,8 @@
   },
   "allProductionStandardJson": {
     "path": "artifacts/verify/all-production.standard-json.json",
-    "bytes": 185635,
-    "sha256": "0xf798fb1dc57cbe1cc3db8ce20a8a7ffe2ac7f03521e6ab897e3b500ef0fe3a3f",
+    "bytes": 189888,
+    "sha256": "0xb28435aba2e931699be38c46977d9e44520662c01cccc7999ebdbdf7d85cccb7",
     "sourceCount": 10
   },
   "inventory": {
@@ -110,16 +110,16 @@
       "keccak256": "0xf2649bb7615c1358a8080b8045607905407d8dc4017eb48dfdbf708cf6e88acf"
     },
     "lib/SynapseSchemaLib.sol": {
-      "bytes": 29887,
-      "lines": 686,
-      "sha256": "0xb69f63af436622fee5e7e0f60ef902cb57d47b661ba6d997c8cfb96207492e4c",
-      "keccak256": "0xf2fec6b2387425e70eb39c3e42e31d9548c8dbccb1a84ca47042c1967e9968c1"
+      "bytes": 30613,
+      "lines": 698,
+      "sha256": "0xc16257b72cd9f8ca8619f0a79363bd065c607401e909bdd20489d3541733ff30",
+      "keccak256": "0xc97c6fb09cbf646f1b6ccf27d8a1218395881f28e958773d201551038ce2a095"
     },
     "NeuroQuantumFlapVaultV3.sol": {
-      "bytes": 51154,
-      "lines": 1315,
-      "sha256": "0x9906f4b92ffa42a6ea23f924cb10e69aa50e1ba657c864dc0c67b24616439f93",
-      "keccak256": "0x1e3c4e88bdaf0686b00fd6e3719b1fedbf245d2896c2d65a3592be043dee44ec"
+      "bytes": 54607,
+      "lines": 1377,
+      "sha256": "0x245592fb0b65d6eb9fd94f474049047d637c2a50e27bfabf70fc2c6f06afe778",
+      "keccak256": "0x4297c5267036e9f123914369e780aea6db1ea140b826d64b8e4ab58b28346740"
     },
     "SynapseFloorCreditBank.sol": {
       "bytes": 24896,
@@ -228,24 +228,24 @@
       ],
       "standardJsonInput": {
         "path": "artifacts/verify/NeuroQuantumFlapVaultV3.standard-json.json",
-        "bytes": 185635,
-        "sha256": "0xf798fb1dc57cbe1cc3db8ce20a8a7ffe2ac7f03521e6ab897e3b500ef0fe3a3f"
+        "bytes": 189888,
+        "sha256": "0xb28435aba2e931699be38c46977d9e44520662c01cccc7999ebdbdf7d85cccb7"
       },
       "bytecode": {
-        "creationBytes": 38774,
-        "runtimeBytes": 21228,
+        "creationBytes": 40187,
+        "runtimeBytes": 22137,
         "eip170LimitBytes": 24576,
-        "eip170HeadroomBytes": 3348,
-        "eip170UtilizationPct": 86.38,
+        "eip170HeadroomBytes": 2439,
+        "eip170UtilizationPct": 90.08,
         "eip170Passed": true,
-        "creationBytecodeSha256": "0x8a227e972f15bf359988a2082998aebad9ed6ba342bbbd34d55a48f9a89ebdf8",
-        "runtimeBytecodeSha256": "0x498d2d045eb6d071b78549e7102088a09d09d9c1dbd5949cd6c4a6ef44cb0218",
-        "compiledRuntimeKeccak256": "0x626aaa2cbee3335f9bf350a6b976147ea6af3723c938c86c8f20cdc7eb0c97bd",
+        "creationBytecodeSha256": "0x94c1e80728a6c1f8deaef8ef3bb805dd2f9792cf012820bee85fe8070e79db00",
+        "runtimeBytecodeSha256": "0x43045f786ea17993f4389b29bd10be30ecaac7a6acb56b8acc6604a90bf5ef2b",
+        "compiledRuntimeKeccak256": "0x56cf20a972686f035f90b713a9fcfd87057a677e14d0efa3c61ae0c836e0a473",
         "immutableSlotReferences": 38,
         "noteOnImmutables": "Contract embeds Solidity immutables; on-chain runtime bytecode substitutes constructor immutable values at these offsets (handled natively by BscScan V2 & Sourcify v2).",
         "metadataCborTail": {
           "cborBytes": 51,
-          "cborHex": "0xa2646970667358221220cb61adc3da0a56888b92c9534ba86515b62fe8c7571b0a3782d2e20af40c592364736f6c634300081e"
+          "cborHex": "0xa2646970667358221220a18f9d10294bfe210a67bb8a9c9e91eaef06d843bfc46ab49587e5e720d3e39e64736f6c634300081e"
         }
       },
       "reproducibility": {
@@ -344,24 +344,24 @@
       ],
       "standardJsonInput": {
         "path": "artifacts/verify/SynapseUISchema.standard-json.json",
-        "bytes": 39214,
-        "sha256": "0x231b9b2c9efb2a8cba24914b0ccc9e98abaada88ee66349699bd356e206206fb"
+        "bytes": 39952,
+        "sha256": "0xc905997232d2d75fe3a9f3c886e08cb166b0ed104536adfc0f533f386f95ab18"
       },
       "bytecode": {
-        "creationBytes": 16233,
-        "runtimeBytes": 16205,
+        "creationBytes": 16667,
+        "runtimeBytes": 16639,
         "eip170LimitBytes": 24576,
-        "eip170HeadroomBytes": 8371,
-        "eip170UtilizationPct": 65.94,
+        "eip170HeadroomBytes": 7937,
+        "eip170UtilizationPct": 67.7,
         "eip170Passed": true,
-        "creationBytecodeSha256": "0xc1d6c5066dabd1dc536cb6a105a3da8e65325dedf633162c1060a60334d718cf",
-        "runtimeBytecodeSha256": "0x0bb15f308fd2e4f9878dcbeddeda3a2764be2f9c9110c1e78be94453ea601bd7",
-        "compiledRuntimeKeccak256": "0x3d474b7efd6644d52c1d195744060ebc6866c6a2478d75e4bc9be20fc80344cc",
+        "creationBytecodeSha256": "0xe4e0d63db3e377eddf905ca94391da42d81e174dd670f0ba56a96fdc74da4435",
+        "runtimeBytecodeSha256": "0xf91e29e21c9125c614570c9d725e336f3956c9463c6e3adae90e466dedf9b126",
+        "compiledRuntimeKeccak256": "0xf5e1888fb083d6adf6974593a403b419f56e2e01dde58f967509913bb0b3db66",
         "immutableSlotReferences": 0,
         "noteOnImmutables": "No constructor-patched immutables; compiledRuntimeKeccak256 matches on-chain EXTCODEHASH identically.",
         "metadataCborTail": {
           "cborBytes": 51,
-          "cborHex": "0xa26469706673582212201849bf2698f07c9e9408bfb9e2bbbaf566871a7d1debd6307a05086d2dbc8cde64736f6c634300081e"
+          "cborHex": "0xa2646970667358221220eedc2eae931c964549b9281fd1446cb512ae83e762a6473628f99e7ae0a7bc6264736f6c634300081e"
         }
       },
       "reproducibility": {
@@ -410,6 +410,6 @@
       }
     }
   },
-  "deterministicManifestSha256": "0x40a72f75a31d8c93da3c75c4e399e95cb5eb4c97e8cfed9373c26e0e994f5e0f",
-  "generatedAt": "2026-12-31T17:59:32.843Z"
+  "deterministicManifestSha256": "0xe3ad21285de12119217895f76abe67730859985715c6e27dd881cb783263de98",
+  "generatedAt": "2027-01-01T11:09:02.818Z"
 }

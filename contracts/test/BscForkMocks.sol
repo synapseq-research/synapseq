@@ -384,6 +384,75 @@ contract MockNonCanonicalReturnToken {
     }
 }
 
+/// @title MockResearchTreasuryReentrant
+/// @notice Adversarial researchTreasury testing reentrancy defenses on `settleResearchFund()` and `claimResearchFund()`.
+contract MockResearchTreasuryReentrant {
+    address public targetVault;
+    uint8 public attackMode; // 0 = honest, 1 = reenter settle + bubble, 2 = reenter claim + bubble, 3 = reenter settle + capture, 4 = reenter claim + capture, 5 = reenter setResearchTreasury + capture
+    bool public reentrancyAttempted;
+    bool public innerCallOk;
+    bytes4 public lastInnerRevertSelector;
+    uint256 public receiveCount;
+
+    function configure(address vault_, uint8 mode_) external {
+        targetVault = vault_;
+        attackMode = mode_;
+        reentrancyAttempted = false;
+        innerCallOk = false;
+        lastInnerRevertSelector = bytes4(0);
+    }
+
+    function callClaim(address payable to) external returns (uint256) {
+        (bool ok, bytes memory ret) = targetVault.call(abi.encodeWithSignature("claimResearchFund(address)", to));
+        if (!ok) {
+            assembly {
+                revert(add(ret, 32), mload(ret))
+            }
+        }
+        return abi.decode(ret, (uint256));
+    }
+
+    function callSetTreasury(address nextTreasury) external {
+        (bool ok, bytes memory ret) =
+            targetVault.call(abi.encodeWithSignature("setResearchTreasury(address)", nextTreasury));
+        if (!ok) {
+            assembly {
+                revert(add(ret, 32), mload(ret))
+            }
+        }
+    }
+
+    receive() external payable {
+        receiveCount++;
+        if (attackMode == 0 || reentrancyAttempted) return;
+        reentrancyAttempted = true;
+
+        bytes memory payload;
+        if (attackMode == 1 || attackMode == 3) {
+            payload = abi.encodeWithSignature("settleResearchFund()");
+        } else if (attackMode == 5) {
+            payload = abi.encodeWithSignature("setResearchTreasury(address)", address(0x000000000000000000000000000000000000dEaD));
+        } else {
+            payload = abi.encodeWithSignature("claimResearchFund(address)", address(this));
+        }
+
+        (bool ok, bytes memory ret) = targetVault.call(payload);
+        innerCallOk = ok;
+        if (!ok && ret.length >= 4) {
+            bytes4 sel;
+            assembly {
+                sel := mload(add(ret, 32))
+            }
+            lastInnerRevertSelector = sel;
+        }
+        if (!ok && (attackMode == 1 || attackMode == 2)) {
+            assembly {
+                revert(add(ret, 32), mload(ret))
+            }
+        }
+    }
+}
+
 /// @title BrainGasBenchHarness
 /// @notice On-chain gas profiler and fixed-point / low-level token helper test harness.
 contract BrainGasBenchHarness {

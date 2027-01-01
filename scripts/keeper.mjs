@@ -77,6 +77,7 @@ export const MAX_DEFAULT_BOUNTY_WEI = ethers.parseEther('0.01');
 export const MIN_DEBT_PRINCIPAL_WEI = ethers.parseEther('0.001'); // SynapseFloorCreditBank.MIN_DEBT_PRINCIPAL_WEI
 export const MAX_POKE_REIMBURSE_WEI = ethers.parseEther('0.0005');
 export const MAX_RECYCLE_REIMBURSE_WEI = ethers.parseEther('0.001');
+export const RESEARCH_FUND_BPS = 2000n;
 export const GAS_TANK_TAX_BPS = 500n;
 export const AUCTION_SHARE_OF_BURN_BPS = 4000n;
 export const MAX_PAYOUT_PCT_OF_TAX_BPS = 500n;
@@ -315,9 +316,11 @@ export function evaluateProfitGate({
 
 function computeVaultUnsyncedTaxWei(telemetry) {
   // V3 invariant: floorReserve lives on SynapseFloorCreditBank, NOT in NeuroQuantumFlapVaultV3 balance.
+  // researchFundReserve is isolated inside NeuroQuantumFlapVaultV3 and included in totalAccountedWei().
   const rawBal = BigInt(telemetry.rawBalanceWei || 0n);
   const accounted =
     BigInt(telemetry.pendingTax || 0n) +
+    BigInt(telemetry.researchFundReserve || 0n) +
     BigInt(telemetry.auctionFree || 0n) +
     BigInt(telemetry.auctionLocked || 0n) +
     BigInt(telemetry.gatlingReserve || 0n) +
@@ -347,11 +350,15 @@ export function simulatePreviewPulsePayoutOffline(telemetry, estGasUsed, gasPric
   let projGasTank = BigInt(telemetry.gasTank || 0n);
   let projGatling = BigInt(telemetry.gatlingReserve || 0n);
   if (unsynced > 0n) {
-    const gShare = (unsynced * GAS_TANK_TAX_BPS) / 10_000n;
+    const researchShare = (unsynced * RESEARCH_FUND_BPS) / 10_000n;
+    const protocolNet = unsynced - researchShare;
+    const gShare = (protocolNet * GAS_TANK_TAX_BPS) / 10_000n;
     const gRoom = projGasTank < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - projGasTank : 0n;
     projGasTank += gShare < gRoom ? gShare : gRoom;
-    const burnSplit = BigInt(telemetry.burnSplitBps || 6500);
-    const burnShare = (unsynced * burnSplit) / 10_000n;
+    let burnSplit = BigInt(telemetry.burnSplitBps ?? 6500);
+    if (burnSplit < 5000n) burnSplit = 5000n;
+    if (burnSplit > 7500n) burnSplit = 7500n;
+    const burnShare = (protocolNet * burnSplit) / 10_000n;
     const aShare = (burnShare * AUCTION_SHARE_OF_BURN_BPS) / 10_000n;
     projGatling += burnShare - aShare;
   }
@@ -481,7 +488,9 @@ export function estimateRecycleStaleAuctionPayoutWei(
   const unsynced = computeVaultUnsyncedTaxWei(telemetry);
   let projGasTank = BigInt(telemetry.gasTank || 0n);
   if (unsynced > 0n) {
-    const gShare = (unsynced * GAS_TANK_TAX_BPS) / 10_000n;
+    const researchShare = (unsynced * RESEARCH_FUND_BPS) / 10_000n;
+    const protocolNet = unsynced - researchShare;
+    const gShare = (protocolNet * GAS_TANK_TAX_BPS) / 10_000n;
     const gRoom = projGasTank < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - projGasTank : 0n;
     projGasTank += gShare < gRoom ? gShare : gRoom;
   }
@@ -543,8 +552,12 @@ export function computeProjectedAuctionFreeWei(telemetry) {
   const unsynced = computeVaultUnsyncedTaxWei(telemetry);
   let proj = BigInt(telemetry.auctionFree || 0n);
   if (unsynced > 0n) {
-    const burnSplit = BigInt(telemetry.burnSplitBps || 6500);
-    const burnShare = (unsynced * burnSplit) / 10_000n;
+    const researchShare = (unsynced * RESEARCH_FUND_BPS) / 10_000n;
+    const protocolNet = unsynced - researchShare;
+    let burnSplit = BigInt(telemetry.burnSplitBps ?? 6500);
+    if (burnSplit < 5000n) burnSplit = 5000n;
+    if (burnSplit > 7500n) burnSplit = 7500n;
+    const burnShare = (protocolNet * burnSplit) / 10_000n;
     proj += (burnShare * AUCTION_SHARE_OF_BURN_BPS) / 10_000n;
   }
   return proj;
@@ -991,6 +1004,8 @@ export async function readVaultTelemetrySnapshot({
       antiMevMaxSlippageBps: 500,
       auctionActive: false,
       auctionReqTokens: 0n,
+      researchFundReserve: 0n,
+      researchTreasury: ethers.ZeroAddress,
     };
     return {
       source: 'dry-run-bsc-predeploy',
@@ -1077,6 +1092,8 @@ export async function readVaultTelemetrySnapshot({
         antiMevMaxSlippageBps: Number(t.antiMevMaxSlippageBps),
         auctionActive: Boolean(t.auctionActive),
         auctionReqTokens: BigInt(t.auctionReqTokens),
+        researchFundReserve: BigInt(t.researchFundReserve ?? 0n),
+        researchTreasury: t.researchTreasury ? ethers.getAddress(t.researchTreasury) : ethers.ZeroAddress,
       };
 
       const devBps = computeEmaDeviationBps(telemetry.spotPriceWei, telemetry.emaPrice);
@@ -2205,6 +2222,8 @@ export async function runKeeperCycle({
       auctionFreeBnb: ethers.formatEther(snapshot.telemetry.auctionFree),
       floorReserveBnb: ethers.formatEther(snapshot.telemetry.floorReserve),
       gasTankBnb: ethers.formatEther(snapshot.telemetry.gasTank),
+      researchFundReserveBnb: ethers.formatEther(snapshot.telemetry.researchFundReserve || 0n),
+      researchTreasury: snapshot.telemetry.researchTreasury || ethers.ZeroAddress,
       auctionActive: snapshot.telemetry.auctionActive,
       brainEpoch: snapshot.telemetry.brainEpoch,
       brainRegimeCode: snapshot.telemetry.brainRegimeCode,

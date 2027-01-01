@@ -8,7 +8,7 @@
  * assembly emulation, exact Yul `sdiv` truncation toward zero, exact `sar` two's-complement shift,
  * and 16-bit `signextend`) — ZERO floating-point approximations in EVM paths.
  *
- * Nine Property-Based 256-Bit Arithmetic Test Suites:
+ * Ten Property-Based 256-Bit Arithmetic Test Suites:
  *   1. Padé [4/4] `expNegWad` global wei-by-wei monotonicity (all 60 k*ln(2) seams + 12,000 samples) & < 1.5e-9 error bound
  *   2. Odd-symmetric `sdiv` vs two's-complement `sar` 20,000-round zero-bias Monte Carlo + 5,000-epoch Actor anti-saturation
  *   3. 100% bank-run & default zero-bad-debt conservation across 1,600 random market scenarios (`SynapseFloorCreditBank`)
@@ -18,6 +18,7 @@
  *   7. Two-stage cross-block geometric EMA oracle (confirm=6, maxAge=32, maxSteps=4, post-Stage2 clear) vs V2 (5,000 scenarios)
  *   8. Zero-capital flash Dutch burn auction (`flashFillBurnAuction`) zero-leakage, anti-double-counting & stale-400 recycle (2,000 rounds)
  *   9. PancakeSwap V3 `sqrtPriceX96` [MIN_SQRT_RATIO, MAX_SQRT_RATIO] precision (5,000 samples) + mixed PQ Vault Lock & >=0.001 BNB min-debt solvency
+ *  10. Immutable 20% Protocol Research Fund (`RESEARCH_FUND_BPS = 2000`) / 80% four-chamber wei conservation (10,000 samples) + Theorem 1/2 floor monotonicity & isolation (1,000 scenarios)
  *
  * Outputs structured property-based 256-bit arithmetic testing metrics to `docs/formal-verification-metrics.json`.
  */
@@ -91,6 +92,7 @@ const STALE_AUCTION_BLOCKS = 400n; // V3 stale auction recycle threshold
 const MIN_CONFIRM_BLOCKS = 6n; // V3 Stage-2 oracle min confirmation window
 const MAX_OBS_AGE_BLOCKS = 32n; // V3 Stage-1 observation expiry window
 const MAX_STAGE2_STEPS = 4n; // V3 Stage-2 max geometric 5% steps per confirmation (1.05^4 = 1.2155x)
+const RESEARCH_FUND_BPS = 2000n;
 const GAS_TANK_TAX_BPS = 500n;
 const AUCTION_SHARE_OF_BURN_BPS = 4000n;
 const PROFIT_GATE_MIN_PCT = 115n;
@@ -2853,6 +2855,7 @@ class FlashAuctionVaultSimulator {
     });
 
     this.pendingTaxWei = 0n;
+    this.researchFundReserveWei = 0n;
     this.auctionFreeWei = initialAuctionFreeWei;
     this.gatlingReserveWei = initialGatlingWei;
     this.gasTankWei = initialGasTankWei;
@@ -2890,6 +2893,7 @@ class FlashAuctionVaultSimulator {
   totalAccountedWei() {
     return (
       this.pendingTaxWei +
+      this.researchFundReserveWei +
       this.auctionFreeWei +
       this.activeAuction.bnbPayout +
       this.gatlingReserveWei +
@@ -3919,6 +3923,351 @@ function runSuite9_V3SqrtPriceAndPQVaultLock(rng) {
 }
 
 // ============================================================================
+// SUITE 10 (NEW V3): Immutable 20% Protocol Research Fund (`RESEARCH_FUND_BPS = 2000`)
+//                    / 80% Four-Chamber Exact Wei Conservation (10,000 Samples)
+//                    & Monotonic Floor Price / Isolation Proof (1,000 Scenarios)
+// ============================================================================
+
+/** Exact 256-bit EVM mirror of `NeuroQuantumFlapVaultV3._syncTaxWithReservedOutflow` split logic. */
+function splitTax20Research80Protocol(deltaWei, rawBurnSplitBps, currentGasTankWei) {
+  assertUint256(deltaWei, 'splitTax.deltaWei');
+  assertUint256(currentGasTankWei, 'splitTax.currentGasTankWei');
+  const researchFundAdded = evmUDiv(evmUMul(deltaWei, RESEARCH_FUND_BPS), 10_000n);
+  const protocolNet = evmUSub(deltaWei, researchFundAdded);
+
+  const gasShare = evmUDiv(evmUMul(protocolNet, GAS_TANK_TAX_BPS), 10_000n);
+  const tankRoom = currentGasTankWei < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - currentGasTankWei : 0n;
+  const gasAdded = gasShare < tankRoom ? gasShare : tankRoom;
+
+  let burnBps = BigInt(rawBurnSplitBps);
+  if (burnBps < 5000n) burnBps = 5000n;
+  if (burnBps > 7500n) burnBps = 7500n;
+  const burnShare = evmUDiv(evmUMul(protocolNet, burnBps), 10_000n);
+  const auctionAdded = evmUDiv(evmUMul(burnShare, AUCTION_SHARE_OF_BURN_BPS), 10_000n);
+  const gatlingAdded = evmUSub(burnShare, auctionAdded);
+  const floorAdded = evmUSub(evmUSub(protocolNet, gasAdded), burnShare);
+
+  return {
+    researchFundAdded,
+    protocolNet,
+    gasAdded,
+    burnShare,
+    auctionAdded,
+    gatlingAdded,
+    floorAdded,
+    burnBps,
+    nextGasTankWei: evmUAdd(currentGasTankWei, gasAdded),
+  };
+}
+
+function runSuite10_ResearchFundSplitAndFloorMonotonicity(rng) {
+  console.log('\n[Suite 10] 20% Protocol Research Fund / 80% Four-Chamber Wei Conservation (10,000 samples) & Floor Monotonicity (1,000 scenarios)...');
+  let checks = 0;
+
+  // 10A: 10,000 randomized + edge-case wei conservation & rounding-dust proof
+  const CONSERVATION_SAMPLES = 10_000;
+  let conservationViolations = 0;
+  let researchCapViolations = 0;
+  let gasTankCapViolations = 0;
+  let fullTankOverflowViolations = 0;
+  let previewMismatchCount = 0;
+  let unfilledSamples = 0;
+  let fullTankOverflowSamples = 0;
+
+  const edgeDeltas = [
+    1n,
+    2n,
+    3n,
+    4n,
+    5n,
+    6n,
+    7n,
+    9n,
+    10n,
+    19n,
+    99n,
+    100n,
+    9_999n,
+    10_000n,
+    10_001n,
+    123_456_789_012_345_679n,
+    777_777_777_777_777_777n,
+    WAD,
+    10_000n * WAD,
+  ];
+  const edgeBurnSplits = [0n, 4999n, 5000n, 6500n, 7500n, 9999n];
+  const edgeGasTanks = [0n, MAX_GAS_TANK_WEI / 2n, MAX_GAS_TANK_WEI - 1n, MAX_GAS_TANK_WEI];
+
+  for (const d of edgeDeltas) {
+    for (const b of edgeBurnSplits) {
+      for (const gt of edgeGasTanks) {
+        const res = splitTax20Research80Protocol(d, b, gt);
+        const totalOut = res.researchFundAdded + res.gasAdded + res.auctionAdded + res.gatlingAdded + res.floorAdded;
+        if (totalOut !== d) conservationViolations++;
+        if (res.researchFundAdded * 10_000n > d * RESEARCH_FUND_BPS) researchCapViolations++;
+        if (res.nextGasTankWei > MAX_GAS_TANK_WEI) gasTankCapViolations++;
+        if (gt === MAX_GAS_TANK_WEI && (res.gasAdded !== 0n || res.floorAdded !== res.protocolNet - res.burnShare)) {
+          fullTankOverflowViolations++;
+        }
+        assert.equal(totalOut, d);
+        assert(res.researchFundAdded * 10_000n <= d * RESEARCH_FUND_BPS);
+        assert(res.protocolNet * 10_000n >= d * 8000n);
+        assert(res.nextGasTankWei <= MAX_GAS_TANK_WEI);
+        checks += 4;
+      }
+    }
+  }
+
+  for (let i = 0; i < CONSERVATION_SAMPLES; i++) {
+    const mode = i % 4;
+    let delta;
+    if (mode === 0) delta = rng.nextRangeBig(1n, 1_000_000n);
+    else if (mode === 1) delta = rng.nextRangeBig(1_000_000n, WAD);
+    else if (mode === 2) delta = rng.nextRangeBig(WAD, 1000n * WAD);
+    else delta = rng.nextRangeBig(1000n * WAD, 1_000_000n * WAD);
+
+    const burnBps = rng.nextRangeBig(5000n, 7500n);
+    const fullTank = i % 3 === 0;
+    const initTank = fullTank ? MAX_GAS_TANK_WEI : rng.nextRangeBig(0n, MAX_GAS_TANK_WEI - 1n);
+
+    const res = splitTax20Research80Protocol(delta, burnBps, initTank);
+    const totalOut = res.researchFundAdded + res.gasAdded + res.auctionAdded + res.gatlingAdded + res.floorAdded;
+
+    if (totalOut !== delta) conservationViolations++;
+    if (res.researchFundAdded * 10_000n > delta * RESEARCH_FUND_BPS) researchCapViolations++;
+    if (res.nextGasTankWei > MAX_GAS_TANK_WEI) gasTankCapViolations++;
+    if (fullTank) {
+      fullTankOverflowSamples++;
+      if (res.gasAdded !== 0n || res.floorAdded !== res.protocolNet - res.burnShare) fullTankOverflowViolations++;
+      assert.equal(res.gasAdded, 0n);
+      assert.equal(res.floorAdded, res.protocolNet - res.burnShare);
+    } else {
+      unfilledSamples++;
+    }
+
+    // Exact 0-wei preview equivalence with SynapseUISchema.buildPulsePreview
+    const prevResearch = (delta * RESEARCH_FUND_BPS) / 10_000n;
+    const prevNet = delta - prevResearch;
+    const prevGasShare = (prevNet * GAS_TANK_TAX_BPS) / 10_000n;
+    const prevRoom = initTank < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - initTank : 0n;
+    const prevGasTank = initTank + (prevGasShare < prevRoom ? prevGasShare : prevRoom);
+    const prevBurnShare = (prevNet * burnBps) / 10_000n;
+    const prevGatling = prevBurnShare - (prevBurnShare * AUCTION_SHARE_OF_BURN_BPS) / 10_000n;
+    if (prevGasTank !== res.nextGasTankWei || prevGatling !== res.gatlingAdded) {
+      previewMismatchCount++;
+    }
+
+    assert.equal(totalOut, delta);
+    assert(res.researchFundAdded * 10_000n <= delta * RESEARCH_FUND_BPS);
+    assert((res.researchFundAdded + 1n) * 10_000n > delta * RESEARCH_FUND_BPS);
+    assert(res.protocolNet * 10_000n >= delta * 8000n);
+    assert(res.nextGasTankWei <= MAX_GAS_TANK_WEI);
+    assert.equal(prevGasTank, res.nextGasTankWei);
+    assert.equal(prevGatling, res.gatlingAdded);
+    checks += 7;
+  }
+
+  // 10B: 1,000-scenario integrated 20% Research Fund + Four-Chamber + CreditBank Theorem 1 & 2 stress
+  const MONOTONIC_SCENARIOS = 1000;
+  let totalTaxSyncedEvents = 0;
+  let totalResearchSettlements = 0;
+  let totalPulsesSimulated = 0;
+  let totalLoansSimulated = 0;
+  let totalDefaultsSimulated = 0;
+  let floorMonotonicityViolations = 0;
+  let solvencyViolations = 0;
+  let reserveRatioViolations = 0;
+  let researchIsolationViolations = 0;
+  let creditBankFeeLeakageEvents = 0;
+  let totalGrossTaxAccruedWei = 0n;
+  let totalResearchAccruedWei = 0n;
+  let totalResearchSettledWei = 0n;
+  let minFloorGrowthPctObserved = Infinity;
+
+  for (let s = 0; s < MONOTONIC_SCENARIOS; s++) {
+    const tauBurnBps = [0n, 100n, 300n, 500n, 800n][s % 5];
+    const initialFloorBNB = rng.nextRangeBig(5n * WAD, 100n * WAD);
+    const totalSupply = rng.nextRangeBig(50_000_000n, 1_000_000_000n) * WAD;
+    const nowTs = 1_760_000_000n;
+
+    const bank = new FloorCreditBankSimulator({
+      initialReserveBNB: initialFloorBNB,
+      totalSupply,
+      tauBurnBps,
+      ltvMode: 'contract_additive',
+      capDefaultBounty: true,
+      enforceReserveRatio: true,
+    });
+
+    let vaultRawBal = 0n;
+    let researchFundReserveWei = 0n;
+    let gasTankWei = 0n;
+    let auctionFreeWei = 0n;
+    let gatlingReserveWei = 0n;
+    let accruedRf = 0n;
+    let settledRf = 0n;
+    let prevFloor = bank.provableFloorPrice();
+    const startFloor = prevFloor;
+    const activeLoans = [];
+
+    const assertAllInvariants = () => {
+      const curFloor = bank.provableFloorPrice();
+      const accounted = researchFundReserveWei + gasTankWei + auctionFreeWei + gatlingReserveWei;
+      if (curFloor < prevFloor) floorMonotonicityViolations++;
+      if (vaultRawBal !== accounted) solvencyViolations++;
+      if (!bank.reserveRatioOk()) reserveRatioViolations++;
+      if (settledRf + researchFundReserveWei !== accruedRf) researchIsolationViolations++;
+      assert(curFloor >= prevFloor, `Scenario ${s}: floor dropped ${curFloor} < ${prevFloor}`);
+      assert.equal(vaultRawBal, accounted, `Scenario ${s}: vault solvency mismatch`);
+      assert(bank.reserveRatioOk(), `Scenario ${s}: 5% reserve ratio violated`);
+      assert.equal(settledRf + researchFundReserveWei, accruedRf, `Scenario ${s}: research fund ledger mismatch`);
+      prevFloor = curFloor;
+      checks += 4;
+    };
+
+    const steps = 12;
+    for (let t = 0; t < steps; t++) {
+      // 1) Tax inflow synced with exact 20% Research Fund / 80% four-chamber split
+      const taxIn = rng.nextRangeBig(5_000_000_000_000_000n, 2n * WAD);
+      const burnBps = rng.nextRangeBig(5000n, 7500n);
+      vaultRawBal += taxIn;
+      const split = splitTax20Research80Protocol(taxIn, burnBps, gasTankWei);
+      researchFundReserveWei += split.researchFundAdded;
+      accruedRf += split.researchFundAdded;
+      gasTankWei = split.nextGasTankWei;
+      auctionFreeWei += split.auctionAdded;
+      gatlingReserveWei += split.gatlingAdded;
+      if (split.floorAdded > 0n) {
+        vaultRawBal -= split.floorAdded;
+        bank.floorReserveBNB += split.floorAdded;
+      }
+      totalTaxSyncedEvents++;
+      totalGrossTaxAccruedWei += taxIn;
+      totalResearchAccruedWei += split.researchFundAdded;
+      assertAllInvariants();
+
+      // 2) Protocol Gatling buyback + gas reimbursement (strictly forbidden from touching researchFundReserveWei!)
+      if (gatlingReserveWei >= MIN_GATLING_TRIGGER_WEI) {
+        const rfSnap = researchFundReserveWei;
+        const spend = gatlingReserveWei < BASE_GATLING_LOT_WEI ? gatlingReserveWei : BASE_GATLING_LOT_WEI;
+        const reimb = gasTankWei > 200_000_000_000_000n ? 200_000_000_000_000n : gasTankWei;
+        gatlingReserveWei -= spend;
+        gasTankWei -= reimb;
+        vaultRawBal -= spend + reimb;
+        // Burn proportional tokens (at ~2x..5x floor price)
+        const spot = prevFloor * 3n;
+        const burned = spot > 0n ? (spend * WAD) / spot : 0n;
+        if (burned > 0n && bank.effectiveCirculating() > burned + MIN_CIRCULATING_GUARD) {
+          bank.deadBalance += burned;
+        }
+        if (researchFundReserveWei !== rfSnap) researchIsolationViolations++;
+        assert.equal(researchFundReserveWei, rfSnap);
+        totalPulsesSimulated++;
+        assertAllInvariants();
+      }
+
+      // 3) CreditBank borrow (0.5% origination fee -> 20% Gas Tank, 80% Floor Reserve; 0% Research Fund!)
+      if (t % 3 === 1) {
+        const rfSnap = researchFundReserveWei;
+        const ltv = bank.effectiveLtvBps();
+        const availCol = bank.effectiveCirculating() - bank.totalLockedCollateral - MIN_CIRCULATING_GUARD;
+        const col = availCol / 25n;
+        if (col > 0n && ltv > 0n) {
+          try {
+            const bRes = bank.borrowBNB(col, { borrowLtvBps: ltv, durationSeconds: 7n * 86400n, nowTs });
+            // Forward CreditBank gas tank fee share into Vault gasTank (0% Research Fund deduction!)
+            const tankRoom = gasTankWei < MAX_GAS_TANK_WEI ? MAX_GAS_TANK_WEI - gasTankWei : 0n;
+            const gasFeeIn = bRes.gasFeeAdded < tankRoom ? bRes.gasFeeAdded : tankRoom;
+            const overflowFloor = bRes.gasFeeAdded - gasFeeIn;
+            gasTankWei += gasFeeIn;
+            vaultRawBal += gasFeeIn;
+            if (overflowFloor > 0n) bank.floorReserveBNB += overflowFloor;
+            activeLoans.push(bRes.loanId);
+            totalLoansSimulated++;
+            if (researchFundReserveWei !== rfSnap) creditBankFeeLeakageEvents++;
+            assert.equal(researchFundReserveWei, rfSnap);
+            assertAllInvariants();
+          } catch {}
+        }
+      }
+
+      // 4) Permissionless settleResearchFund / claimResearchFund withdrawal (zero impact on floorPrice!)
+      if (t % 2 === 0 && researchFundReserveWei > 0n) {
+        const floorBeforeSettle = bank.provableFloorPrice();
+        const paid = researchFundReserveWei;
+        researchFundReserveWei = 0n;
+        settledRf += paid;
+        totalResearchSettledWei += paid;
+        vaultRawBal -= paid;
+        totalResearchSettlements++;
+        assert.equal(bank.provableFloorPrice(), floorBeforeSettle, 'Settling research fund must have zero effect on floorPrice');
+        assertAllInvariants();
+      }
+    }
+
+    // 5) Expire and default 100% of remaining active loans -> floor MUST monotonically rise!
+    for (const lid of activeLoans) {
+      bank.defaultAndBurn(lid, nowTs + 30n * 86400n);
+      totalDefaultsSimulated++;
+      assertAllInvariants();
+    }
+
+    const growthPct = Number(((bank.provableFloorPrice() - startFloor) * 100_000n) / startFloor) / 1000;
+    if (growthPct < minFloorGrowthPctObserved) minFloorGrowthPctObserved = growthPct;
+  }
+
+  assert.equal(conservationViolations, 0);
+  assert.equal(researchCapViolations, 0);
+  assert.equal(gasTankCapViolations, 0);
+  assert.equal(fullTankOverflowViolations, 0);
+  assert.equal(previewMismatchCount, 0);
+  assert.equal(floorMonotonicityViolations, 0);
+  assert.equal(solvencyViolations, 0);
+  assert.equal(reserveRatioViolations, 0);
+  assert.equal(researchIsolationViolations, 0);
+  assert.equal(creditBankFeeLeakageEvents, 0);
+
+  console.log(
+    `  [PASS] 20% Research Fund / 80% Four-Chamber: ${CONSERVATION_SAMPLES + edgeDeltas.length * edgeBurnSplits.length * edgeGasTanks.length} exact wei checks (0 loss, 0 preview drift) | ${MONOTONIC_SCENARIOS} integrated scenarios (${totalTaxSyncedEvents} syncs, ${totalResearchSettlements} settlements, ${totalDefaultsSimulated} defaults): 0 floor drops, 0 isolation leaks, minFloorGain=+${minFloorGrowthPctObserved.toFixed(3)}%`,
+  );
+
+  return {
+    pass: true,
+    checksExecuted: checks,
+    researchFundBps: Number(RESEARCH_FUND_BPS),
+    protocolNetBps: 8000,
+    weiConservationMatrix: {
+      randomSamples: CONSERVATION_SAMPLES,
+      edgeMatrixSamples: edgeDeltas.length * edgeBurnSplits.length * edgeGasTanks.length,
+      unfilledGasTankSamples: unfilledSamples,
+      fullGasTankOverflowSamples: fullTankOverflowSamples,
+      conservationViolations,
+      researchCapViolations,
+      gasTankCapViolations,
+      fullTankOverflowViolations,
+      previewPulsePayoutMismatchCount: previewMismatchCount,
+    },
+    integratedFloorMonotonicityAndIsolation: {
+      scenariosTotal: MONOTONIC_SCENARIOS,
+      totalTaxSyncedEvents,
+      totalResearchSettlements,
+      totalPulsesSimulated,
+      totalLoansSimulated,
+      totalDefaultsSimulated,
+      totalGrossTaxSyncedBNB: formatBnb(totalGrossTaxAccruedWei, 6),
+      totalResearchFundAccruedBNB: formatBnb(totalResearchAccruedWei, 6),
+      totalResearchFundSettledBNB: formatBnb(totalResearchSettledWei, 6),
+      floorMonotonicityViolations,
+      vaultSolvencyViolations: solvencyViolations,
+      creditBankReserveRatioViolations: reserveRatioViolations,
+      researchFundIsolationViolations: researchIsolationViolations,
+      creditBankOrigFeeLeakageEvents: creditBankFeeLeakageEvents,
+      minFloorPriceGainPctObserved: Number(minFloorGrowthPctObserved.toFixed(4)),
+    },
+  };
+}
+
+// ============================================================================
 // MAIN ORCHESTRATOR
 // ============================================================================
 function main() {
@@ -3943,8 +4292,9 @@ function main() {
   const suite7 = runSuite7_TwoStageGeometricEma(rng);
   const suite8 = runSuite8_FlashDutchAuction(rng);
   const suite9 = runSuite9_V3SqrtPriceAndPQVaultLock(rng);
+  const suite10 = runSuite10_ResearchFundSplitAndFloorMonotonicity(rng);
 
-  const suites = [suite1, suite2, suite3, suite4, suite5, suite6, suite7, suite8, suite9];
+  const suites = [suite1, suite2, suite3, suite4, suite5, suite6, suite7, suite8, suite9, suite10];
   const suitesPassed = suites.filter((s) => s.pass).length;
   const totalChecks = suites.reduce((acc, s) => acc + s.checksExecuted, 0);
   const elapsedMs = Date.now() - startedMs;
@@ -3968,6 +4318,7 @@ function main() {
       'scripts/keeper.mjs',
     ],
     frozenConstantsAligned: {
+      RESEARCH_FUND_BPS: Number(RESEARCH_FUND_BPS),
       STALE_AUCTION_BLOCKS: Number(STALE_AUCTION_BLOCKS),
       MIN_CONFIRM_BLOCKS: Number(MIN_CONFIRM_BLOCKS),
       MAX_OBS_AGE_BLOCKS: Number(MAX_OBS_AGE_BLOCKS),
@@ -3991,9 +4342,10 @@ function main() {
     suite7_two_stage_geometric_ema_oracle: suite7,
     suite8_zero_capital_flash_dutch_auction: suite8,
     suite9_v3_sqrtPriceX96_and_pq_vault_lock_solvency: suite9,
+    suite10_research_fund_20pct_conservation_and_floor_monotonicity: suite10,
   };
 
-  assert.equal(report.overallPass, true, 'All 9 property-based 256-bit arithmetic test suites must pass');
+  assert.equal(report.overallPass, true, 'All 10 property-based 256-bit arithmetic test suites must pass');
 
   fs.mkdirSync(path.dirname(OUTPUT_METRICS_PATH), { recursive: true });
   fs.writeFileSync(OUTPUT_METRICS_PATH, JSON.stringify(report, null, 2) + '\n', 'utf8');

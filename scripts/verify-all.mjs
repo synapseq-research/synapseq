@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const DEFAULT_BSCSCAN_KEY_FILE = path.join(RUNTIME_DIR, 'bscscan.key');
 
 const VAULT_V3_CONFIG_TUPLE_TYPE =
-  'tuple(address brain, address pqVerifier, address creditBank, address portal, address pancakeV2Router, address pancakeV2Factory, address pancakeV3Router, address pancakeV3Factory, address wbnb, address bootstrapper)';
+  'tuple(address brain, address pqVerifier, address creditBank, address portal, address pancakeV2Router, address pancakeV2Factory, address pancakeV3Router, address pancakeV3Factory, address wbnb, address bootstrapper, address researchTreasury)';
 
 /**
  * Resolves Standard JSON Input for a contract:
@@ -214,6 +214,7 @@ export function buildVerificationTargets(deployment) {
     pancakeV3Factory: deployment.protocol?.pancakeV3Factory || BSC.pancakeV3Factory,
     wbnb: deployment.protocol?.wbnb || BSC.wbnb,
     bootstrapper: deployment.deployer,
+    researchTreasury: deployment.researchTreasury || deployment.deployer,
   };
   const vaultCtorHex = coder.encode([VAULT_V3_CONFIG_TUPLE_TYPE], [vaultConfig]).slice(2);
 
